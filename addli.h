@@ -24,11 +24,6 @@
 #endif
 
 
-typedef struct {
-    uint64_t capacity;
-    uint64_t pos;
-} ADDLI_Arena;
-
 typedef enum {
     ADDLI_OP_NONE,
     ADDLI_OP_ADD,
@@ -76,91 +71,115 @@ typedef struct {
 #   define ADDLI_ITON(g, i) ((g).graph[(i)])
 #endif
 
-ADDLI_Arena *ADDLI_Arena_init(size_t capacity);
-void *ADDLI_Arena_alloc(ADDLI_Arena *arena, size_t size);
-void ADDLI_Arena_reset_to(ADDLI_Arena *arena, void *addr);
 
-uint64_t ADDLI__Node_push(ADDLI_ComputeGraph *g, ADDLI_Node var);
+uint64_t ADDLI__Node_push(ADDLI_ComputeGraph *g,
+                          ADDLI_Node         var);
 
 uint64_t ADDLI__Node_none(ADDLI_ComputeGraph *g,
-                              uint64_t nrows,
-                              uint64_t ncols,
-                              bool requires_grad);
+                          uint64_t           nrows,
+                          uint64_t           ncols,
+                          bool               requires_grad);
 
 uint64_t ADDLI__Node_add(ADDLI_ComputeGraph *g,
-                             uint64_t param_a_idx,
-                             uint64_t param_b_idx);
+                         uint64_t           param_a_idx,
+                         uint64_t           param_b_idx);
 
 uint64_t ADDLI__Node_mul(ADDLI_ComputeGraph *g,
-                             uint64_t param_a_idx,
-                             uint64_t param_b_idx);
+                         uint64_t           param_a_idx,
+                         uint64_t           param_b_idx);
 
-uint64_t ADDLI__Node_relu(ADDLI_ComputeGraph *g, uint64_t param_idx);
+uint64_t ADDLI__Node_relu(ADDLI_ComputeGraph *g,
+                          uint64_t           param_idx);
+
 uint64_t ADDLI__Node_mse(ADDLI_ComputeGraph *g,
                          uint64_t param_a_idx,
                          uint64_t param_b_idx);
 
-// TODO: turn these into `ADDLI_math_` functions -
-// ADDLI_math_mul_mm, ADDLI_math_mul_sm, ADDLI_math_mul_mm_t, ADDLI_math_add_mm
-// ...
-void ADDLI__matrix_add(ADDLI_Node a, ADDLI_Node b, ADDLI_Node result);
-void ADDLI__matrix_add_scalar(ADDLI_Node a, ADDLI_Node b, ADDLI_Node result);
-void ADDLI__matrix_mul(ADDLI_Node a, ADDLI_Node b, ADDLI_Node result);
-void ADDLI__matrix_mul_scalar(ADDLI_Node a, ADDLI_Node b, ADDLI_Node result);
-void ADDLI__matrix_relu(ADDLI_Node a, ADDLI_Node result);
-void ADDLI__matrix_mse(ADDLI_Node a, ADDLI_Node b, ADDLI_Node result);
+void ADDLI__matadd(uint64_t num_rows_A,
+                   uint64_t num_cols_A,
+                   float    *A,
+                   uint64_t num_rows_B,
+                   uint64_t num_cols_B,
+                   float    *B,
+                   float    *result);
 
-uint64_t ADDLI_topo_sort(ADDLI_ComputeGraph g, uint64_t index, uint64_t *result);
-void ADDLI_compute_forward(ADDLI_ComputeGraph g, uint64_t n, uint64_t *order);
-void ADDLI_compute_backward(ADDLI_ComputeGraph g, uint64_t n, uint64_t *order);
+void ADDLI__matadd_scalar(uint64_t num_rows_A,
+                          uint64_t num_cols_A,
+                          float    *A,
+                          float    val,
+                          float    *result);
+
+void ADDLI__matmul(uint64_t num_rows_A,
+                   uint64_t num_cols_A,
+                   float    *A,
+                   uint64_t num_rows_B,
+                   uint64_t num_cols_B,
+                   float    *B,
+                   float    *result);
+
+void ADDLI__matmul_scalar(uint64_t num_rows_A,
+                          uint64_t num_cols_A,
+                          float    *A,
+                          float    val,
+                          float    *result);
+
+void ADDLI__matmul_transposed(uint64_t num_rows_A,
+                              uint64_t num_cols_A,
+                              bool     A_t,
+                              float    *A,
+                              uint64_t num_rows_B,
+                              uint64_t num_cols_B,
+                              bool     B_t,
+                              float    *B,
+                              float    *result);
+
+void ADDLI__relu(uint64_t num_rows,
+                 uint64_t num_cols,
+                 float    *A,
+                 float    *result);
+
+void ADDLI__mse(uint64_t num_rows,
+                uint64_t num_cols,
+                float    *A,
+                float    *B,
+                float    *result);
+
+
+uint64_t ADDLI_topo_sort(ADDLI_ComputeGraph g,
+                         uint64_t           index,
+                         uint64_t           *result);
+
+void ADDLI_zero_grads(ADDLI_ComputeGraph g,
+                      uint64_t           n,
+                      uint64_t           *order);
+
+void ADDLI_compute_forward(ADDLI_ComputeGraph g,
+                           uint64_t           n,
+                           uint64_t           *order);
+
+void ADDLI_compute_backward(ADDLI_ComputeGraph g,
+                            uint64_t           n,
+                            uint64_t           *order);
 
 #endif
 
 
 #ifdef ADDLI_IMPLEMENTATION
 
-ADDLI_Arena *ADDLI_Arena_init(size_t capacity) {
-    ADDLI_Arena *arena = (ADDLI_Arena*) malloc(capacity + sizeof(ADDLI_Arena));
-
-    arena->capacity = capacity;
-    arena->pos = 0;
-
-    return arena;
-}
-
-void *ADDLI_Arena_alloc(ADDLI_Arena *arena, size_t size) {
-    if (arena->pos + size >= arena->capacity) {
-        return NULL;
-        // TODO: log error? realloc?
-    }
-    
-    void *ptr = (void*) ((uint8_t*) arena + arena->pos + sizeof(ADDLI_Arena));
-
-    arena->pos += size;
-
-    return ptr;
-}
-
-void ADDLI_Arena_reset_to(ADDLI_Arena *arena, void *addr) {
-    if ((uint8_t*)addr > (uint8_t*) arena + sizeof(ADDLI_Arena) + arena->pos) {
-        return;
-    }
-
-    uint64_t pos = (uint8_t*) addr - ((uint8_t*) arena + sizeof(ADDLI_Arena));
-    arena->pos = pos;
-}
-
 uint64_t ADDLI__Node_push(ADDLI_ComputeGraph *g, ADDLI_Node var) {
     if (g->capacity == 0) {
         g->capacity = ADDLI_COMPUTE_GRAPH_INIT_CAP;
-        g->graph = (ADDLI_Node*) calloc(g->capacity, sizeof(ADDLI_Node));
         g->pos = 1;
+        g->graph = (ADDLI_Node*) calloc(g->capacity, sizeof(ADDLI_Node));
+        if (g->graph == NULL) {
+            ADDLI_PANIC("WTF could not alloc memory to init compute graph")
+        }
     }
     else if (g->pos >= g->capacity) {
         g->capacity *= 2;
         g->graph = (ADDLI_Node*) realloc(g->graph, g->capacity * sizeof(ADDLI_Node));
         if (g->graph == NULL) {
-            // TODO: log and crash
+            ADDLI_PANIC("Could not realloc more memory for compute graph")
         }
     }
 
@@ -172,9 +191,9 @@ uint64_t ADDLI__Node_push(ADDLI_ComputeGraph *g, ADDLI_Node var) {
 }
 
 uint64_t ADDLI__Node_none(ADDLI_ComputeGraph *g,
-                              uint64_t nrows,
-                              uint64_t ncols,
-                              bool requires_grad) {
+                          uint64_t nrows,
+                          uint64_t ncols,
+                          bool requires_grad) {
     ADDLI_Node var = (ADDLI_Node) {
         .index = 0,
         .parents = { 0, 0 },
@@ -190,8 +209,8 @@ uint64_t ADDLI__Node_none(ADDLI_ComputeGraph *g,
 }
 
 uint64_t ADDLI__Node_add(ADDLI_ComputeGraph *g,
-                             uint64_t param_a_idx,
-                             uint64_t param_b_idx) {
+                         uint64_t param_a_idx,
+                         uint64_t param_b_idx) {
     uint64_t nrows = g->graph[param_a_idx].nrows;
     uint64_t ncols = g->graph[param_a_idx].ncols;
     bool requires_grad = g->graph[param_a_idx].requires_grad ||
@@ -212,8 +231,8 @@ uint64_t ADDLI__Node_add(ADDLI_ComputeGraph *g,
 }
 
 uint64_t ADDLI__Node_mul(ADDLI_ComputeGraph *g,
-                             uint64_t param_a_idx,
-                             uint64_t param_b_idx) {
+                         uint64_t param_a_idx,
+                         uint64_t param_b_idx) {
     uint64_t nrows = g->graph[param_a_idx].nrows;
     uint64_t ncols = g->graph[param_b_idx].ncols;
     bool requires_grad = g->graph[param_a_idx].requires_grad ||
@@ -370,30 +389,58 @@ void ADDLI_compute_backward(ADDLI_ComputeGraph g, uint64_t n, uint64_t *order) {
 
     for (uint64_t i = 0; i < n; i++) {
         ADDLI_Node curr_node = ADDLI_ITON(g, order[i]);
-        ADDLI_Node parent1 = ADDLI_ITON(g, curr_node.parents[0]);
-        ADDLI_Node parent2 = ADDLI_ITON(g, curr_node.parents[1]);
 
         if (!curr_node.requires_grad) {
             continue;
         }
 
+        ADDLI_Node parent1 = ADDLI_ITON(g, curr_node.parents[0]);
+        ADDLI_Node parent2 = ADDLI_ITON(g, curr_node.parents[1]);
+
         switch (curr_node.op) {
             case ADDLI_OP_ADD: {
-                ADDLI_TODO()
+                if (parent1.requires_grad) {
+                    for (uint64_t i = 0; i < parent1.nrows * parent1.ncols; i++) {
+                        parent1.grad[i] = curr_node.grad[i];
+                    }
+                }
+                if (parent2.requires_grad) {
+                    for (uint64_t i = 0; i < parent1.nrows * parent1.ncols; i++) {
+                        parent2.grad[i] = curr_node.grad[i];
+                    }
+                }
             } break;
             case ADDLI_OP_MUL: {
                 ADDLI_TODO()
             } break;
             case ADDLI_OP_RELU: {
-                ADDLI_TODO()
+                if (parent1.requires_grad) {
+                    for (uint64_t i = 0; i < parent1.nrows * parent1.ncols; i++) {
+                        parent1.grad[i] = parent1.value[i] > 0 ?
+                                          curr_node.grad[i] :
+                                          0;
+                    }
+                }
             } break;
             case ADDLI_OP_MSE: {
+                float n = parent1.nrows * parent1.ncols;
                 if (parent1.requires_grad) {
-                    ADDLI_TODO()
+                    for (uint64_t row = 0; row < parent1.nrows; row++) {
+                        for (uint64_t col = 0; col < parent1.ncols; col++) {
+                            uint64_t i = row * parent1.nrows + col;
+                            parent1.grad[i] += (2.0 / n) *
+                                               (parent1.value[i] - parent2.value[i]);
+                        }
+                    }
                 }
-                
                 if (parent2.requires_grad) {
-                    ADDLI_TODO()
+                    for (uint64_t row = 0; row < parent1.nrows; row++) {
+                        for (uint64_t col = 0; col < parent1.ncols; col++) {
+                            uint64_t i = row * parent1.nrows + col;
+                            parent2.grad[i] += (2.0 / n) *
+                                               (parent2.value[i] - parent1.value[i]);
+                        }
+                    }
                 }
             } break;
 
