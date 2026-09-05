@@ -95,19 +95,11 @@ uint64_t ADDLI__Node_mse(ADDLI_ComputeGraph *g,
                          uint64_t param_a_idx,
                          uint64_t param_b_idx);
 
-void ADDLI__matadd(uint64_t num_rows_A,
-                   uint64_t num_cols_A,
+void ADDLI__matadd(uint64_t num_rows,
+                   uint64_t num_cols,
                    float    *A,
-                   uint64_t num_rows_B,
-                   uint64_t num_cols_B,
                    float    *B,
                    float    *result);
-
-void ADDLI__matadd_scalar(uint64_t num_rows_A,
-                          uint64_t num_cols_A,
-                          float    *A,
-                          float    val,
-                          float    *result);
 
 void ADDLI__matmul(uint64_t num_rows_A,
                    uint64_t num_cols_A,
@@ -323,31 +315,31 @@ void ADDLI_compute_forward(ADDLI_ComputeGraph g, uint64_t n, uint64_t *order) {
 
         switch (var.op) {
             case ADDLI_OP_ADD: {
-                if ((parent1.nrows == 1 && parent1.ncols == 1) ||
-                    (parent2.nrows == 1 && parent2.ncols == 1)) {
-                    ADDLI__matrix_add_scalar(parent1, parent2, var);
-                } else {
-                    ADDLI_DEBUG_EXPR(
-                        if (parent1.nrows != parent2.nrows || parent1.ncols != parent2.ncols) {
-                            ADDLI_PANIC("Mismatched matrix dimensions when adding matricies")
-                        }
-                    )
-                    ADDLI__matrix_add(parent1, parent2, var);
-                }
+                ADDLI_DEBUG_EXPR(
+                    if (parent1.nrows != parent2.nrows || parent1.ncols != parent2.ncols) {
+                        ADDLI_PANIC("Mismatched matrix dimensions when adding matricies")
+                    }
+                )
+                ADDLI__matadd(parent1.nrows,
+                              parent1.ncols,
+                              parent1.value,
+                              parent2.value,
+                              var.value);
             } break;
             case ADDLI_OP_MUL: {
-                if ((parent1.nrows == 1 && parent1.ncols == 1) ||
-                    (parent2.nrows == 1 && parent2.ncols == 1)) {
-                    ADDLI__matrix_mul_scalar(parent1, parent2, var);
-                } else {
-                    ADDLI_DEBUG_EXPR(
-                        if (parent1.ncols != parent2.nrows || var.nrows != parent1.nrows ||
-                            var.ncols != parent2.ncols) {
-                            ADDLI_PANIC("Mismatched matrix dimensions when multiplying matricies")
-                        }
-                    )
-                    ADDLI__matrix_mul(parent1, parent2, var);
-                }
+                ADDLI_DEBUG_EXPR(
+                    if (parent1.ncols != parent2.nrows || var.nrows != parent1.nrows ||
+                        var.ncols != parent2.ncols) {
+                        ADDLI_PANIC("Mismatched matrix dimensions when multiplying matricies")
+                    }
+                )
+                ADDLI__matmul(parent1.nrows,
+                              parent1.ncols,
+                              parent1.value,
+                              parent2.nrows,
+                              parent2.ncols,
+                              parent2.value,
+                              var.value);
             } break;
             case ADDLI_OP_RELU: {
                 ADDLI_DEBUG_EXPR(
@@ -451,6 +443,19 @@ void ADDLI_compute_backward(ADDLI_ComputeGraph g, uint64_t n, uint64_t *order) {
     }
 }
 
+void ADDLI__matadd(uint64_t num_rows,
+                   uint64_t num_cols,
+                   float *A,
+                   float *B,
+                   float *result) {
+    for (uint64_t row = 0; row < num_rows; row++) {
+        for (uint64_t col = 0; col < num_cols; col++) {
+            uint64_t index = row * num_cols + col;
+            result[index] = A[index] + B[index];
+        }
+    }
+}
+
 void ADDLI__matrix_add(ADDLI_Node a, ADDLI_Node b, ADDLI_Node result) {
     for (uint64_t row = 0; row < a.nrows; row++) {
         for (uint64_t col = 0; col < a.ncols; col++) {
@@ -461,28 +466,26 @@ void ADDLI__matrix_add(ADDLI_Node a, ADDLI_Node b, ADDLI_Node result) {
     }
 }
 
-void ADDLI__matrix_add_scalar(ADDLI_Node a, ADDLI_Node b, ADDLI_Node result) {
-    ADDLI_TODO()
-}
-
-void ADDLI__matrix_mul(ADDLI_Node a, ADDLI_Node b, ADDLI_Node result) {
-    for (uint64_t i = 0; i < result.nrows * result.ncols; i++) {
-        result.value[i] = 0.0f;
+void ADDLI__matmul(uint64_t num_rows_A,
+                   uint64_t num_cols_A,
+                   float *A,
+                   uint64_t num_rows_B,
+                   uint64_t num_cols_B,
+                   float *B,
+                   float *result) {
+    for (uint64_t i = 0; i < num_rows_A * num_cols_B; i++) {
+        result[i] = 0.0f;
     }
 
-    for (uint64_t a_row = 0; a_row < a.nrows; a_row++) {
-        for (uint64_t a_col = 0; a_col < a.ncols; a_col++) {
-            for (uint64_t b_col = 0; b_col < b.ncols; b_col++) {
-                result.value[a_row * result.ncols + b_col] +=
-                    (float) a.value[a_row * a.ncols + a_col] *
-                    (float) b.value[a_col * b.ncols + b_col];
+    for (uint64_t a_row = 0; a_row < num_rows_A; a_row++) {
+        for (uint64_t a_col = 0; a_col < num_cols_A; a_col++) {
+            for (uint64_t b_col = 0; b_col < num_cols_B; b_col++) {
+                result[a_row * num_cols_B + b_col] +=
+                    A[a_row * num_cols_A + a_col] *
+                    B[a_col * num_cols_B + b_col];
             }
         }
     }
-}
-
-void ADDLI__matrix_mul_scalar(ADDLI_Node a, ADDLI_Node b, ADDLI_Node result) {
-    ADDLI_TODO()
 }
 
 void ADDLI__matrix_relu(ADDLI_Node a, ADDLI_Node result) {
@@ -499,7 +502,7 @@ void ADDLI__matrix_mse(ADDLI_Node a, ADDLI_Node b, ADDLI_Node result) {
             result.value[0] += sq_err;
         }
     }
-    result.value[0] /= (float) a.nrows;
+    result.value[0] /= (float) (a.nrows * a.ncols);
 }
 
 #endif
