@@ -109,12 +109,6 @@ void ADDLI__matmul(uint64_t num_rows_A,
                    float    *B,
                    float    *result);
 
-void ADDLI__matmul_scalar(uint64_t num_rows_A,
-                          uint64_t num_cols_A,
-                          float    *A,
-                          float    val,
-                          float    *result);
-
 void ADDLI__matmul_transposed(uint64_t num_rows_A,
                               uint64_t num_cols_A,
                               bool     A_t,
@@ -347,7 +341,7 @@ void ADDLI_compute_forward(ADDLI_ComputeGraph g, uint64_t n, uint64_t *order) {
                         ADDLI_PANIC("Mismatched matrix dimensions when performing relu")
                     }
                 )
-                ADDLI__matrix_relu(parent1, var);
+                ADDLI__relu(parent1.nrows, parent1.ncols, parent1.value, var.value);
             } break;
             case ADDLI_OP_MSE:
             {
@@ -356,7 +350,11 @@ void ADDLI_compute_forward(ADDLI_ComputeGraph g, uint64_t n, uint64_t *order) {
                         ADDLI_PANIC("Mismatched matrix dimensions when performing MSE")
                     }
                 )
-                ADDLI__matrix_mse(parent1, parent2, var);
+                ADDLI__mse(parent1.nrows,
+                           parent1.ncols,
+                           parent1.value,
+                           parent2.value,
+                           var.value);
             } break;
             case ADDLI_OP_NONE: break;
             default:
@@ -488,21 +486,22 @@ void ADDLI__matmul(uint64_t num_rows_A,
     }
 }
 
-void ADDLI__matrix_relu(ADDLI_Node a, ADDLI_Node result) {
-    for (uint64_t i = 0; i < a.nrows * a.ncols; i++) {
-        result.value[i] = a.value[i] > 0 ? a.value[i] : 0;
+void ADDLI__relu(uint64_t num_rows, uint64_t num_cols, float *A, float *result) {
+    for (uint64_t i = 0; i < num_rows * num_cols; i++) {
+        result[i] = A[i] > 0 ? A[i] : 0.0f;
     }
 }
 
-void ADDLI__matrix_mse(ADDLI_Node a, ADDLI_Node b, ADDLI_Node result) {
-    result.value[0] = 0.0f;
-    for (uint64_t k = 0; k < a.nrows; k++) {
-        for (uint64_t i = 0; i < a.ncols; i++) {
-            float sq_err = (a.value[i] - b.value[i]) * (a.value[i] - b.value[i]);
-            result.value[0] += sq_err;
+void ADDLI__mse(uint64_t num_rows, uint64_t num_cols, float *A, float *B, float *result) {
+    result[0] = 0.0f;
+    for (uint64_t batch = 0; batch < num_rows; batch++) {
+        for (uint64_t i = 0; i < num_cols; i++) {
+            uint64_t index = batch * num_cols + i;
+            float sq_err = (A[index] - B[index]) * (A[index] - B[index]);
+            result[0] += sq_err;
         }
     }
-    result.value[0] /= (float) (a.nrows * a.ncols);
+    result[0] /= (float) (num_rows * num_cols);
 }
 
 #endif
