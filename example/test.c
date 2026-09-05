@@ -30,14 +30,17 @@ int main(int argc, char **argv) {
 
     ADDLI_Node var_relu = ADDLI_ITON(ctx, relu);
     ADDLI_Node var_x = ADDLI_ITON(ctx, x);
+    ADDLI_Node var_xW = ADDLI_ITON(ctx, xW);
     ADDLI_Node var_w = ADDLI_ITON(ctx, W);
     ADDLI_Node var_b = ADDLI_ITON(ctx, b);
     ADDLI_Node var_y = ADDLI_ITON(ctx, y);
     ADDLI_Node var_loss = ADDLI_ITON(ctx, loss);
+    ADDLI_Node var_xW_plus_b = ADDLI_ITON(ctx, xW_plus_b);
+
 
     var_x.value[0] = 1;
     var_x.value[1] = 1;
-    var_x.value[2] = -0.255f;
+    var_x.value[2] = 1;
 
     var_b.value[0] = 3.0f;
     var_b.value[1] = -5.0f;
@@ -46,14 +49,17 @@ int main(int argc, char **argv) {
         var_w.value[i] = i;
     }
 
-    print_var(var_x);
-    print_var(var_w);
 
     uint64_t ordering[256] = { 0 };
     uint64_t n = ADDLI_topo_sort(ctx, loss, ordering);
 
     ADDLI_compute_forward(ctx, n, ordering);
 
+    print_var(var_x);
+    print_var(var_w);
+    print_var(var_b);
+    print_var(var_xW);
+    print_var(var_xW_plus_b);
     print_var(var_relu);
     print_var(var_y);
     print_var(var_loss);
