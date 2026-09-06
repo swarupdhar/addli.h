@@ -391,24 +391,54 @@ void ADDLI_compute_backward(ADDLI_ComputeGraph g, uint64_t n, uint64_t *order) {
             case ADDLI_OP_ADD: {
                 if (parent1.requires_grad) {
                     for (uint64_t i = 0; i < parent1.nrows * parent1.ncols; i++) {
-                        parent1.grad[i] = curr_node.grad[i];
+                        parent1.grad[i] += curr_node.grad[i];
                     }
                 }
                 if (parent2.requires_grad) {
                     for (uint64_t i = 0; i < parent1.nrows * parent1.ncols; i++) {
-                        parent2.grad[i] = curr_node.grad[i];
+                        parent2.grad[i] += curr_node.grad[i];
                     }
                 }
             } break;
             case ADDLI_OP_MUL: {
-                ADDLI_TODO()
+                // parent1 * parent2
+                if (parent1.requires_grad) {
+                    // TODO: this is WRONG! we can't just replace the grad
+                    //       we must add to the grad
+                    //       so we need to do the multiplication on a scratch
+                    //       buffer or something
+                    ADDLI__matmul_transposed(curr_node.nrows,
+                                             curr_node.ncols,
+                                             false,
+                                             curr_node.grad,
+                                             parent2.nrows,
+                                             parent2.ncols,
+                                             true,
+                                             parent2.value,
+                                             parent1.grad);
+                }
+                if (parent2.requires_grad) {
+                    // TODO: this is WRONG! we can't just replace the grad
+                    //       we must add to the grad
+                    //       so we need to do the multiplication on a scratch
+                    //       buffer or something
+                    ADDLI__matmul_transposed(parent1.nrows,
+                                             parent1.ncols,
+                                             true,
+                                             parent1.value,
+                                             curr_node.nrows,
+                                             curr_node.ncols,
+                                             false,
+                                             curr_node.grad,
+                                             parent2.grad);
+                }
             } break;
             case ADDLI_OP_RELU: {
                 if (parent1.requires_grad) {
                     for (uint64_t i = 0; i < parent1.nrows * parent1.ncols; i++) {
-                        parent1.grad[i] = parent1.value[i] > 0 ?
-                                          curr_node.grad[i] :
-                                          0;
+                        parent1.grad[i] += parent1.value[i] > 0 ?
+                                           curr_node.grad[i] :
+                                           0;
                     }
                 }
             } break;

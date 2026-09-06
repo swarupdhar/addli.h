@@ -5,10 +5,19 @@
 
 void print_var(ADDLI_Node var) {
     printf("<OP: %s>\n", ADDLI_OP_TO_STR[var.op]);
+    printf("-------------[value]--------------------\n");
     for (uint64_t row = 0; row < var.nrows; row++) {
         printf("    ");
         for (uint64_t col = 0; col < var.ncols; col++) {
             printf(" %f ", var.value[row * var.ncols + col]);
+        }
+        printf("\n");
+    }
+    printf("-------------[grad]---------------------\n");
+    for (uint64_t row = 0; row < var.nrows; row++) {
+        printf("    ");
+        for (uint64_t col = 0; col < var.ncols; col++) {
+            printf(" %f ", var.grad[row * var.ncols + col]);
         }
         printf("\n");
     }
@@ -38,9 +47,9 @@ int main(int argc, char **argv) {
     ADDLI_Node var_xW_plus_b = ADDLI_ITON(ctx, xW_plus_b);
 
 
-    var_x.value[0] = 1;
-    var_x.value[1] = 1;
-    var_x.value[2] = 1;
+    var_x.value[0] = 1.0f;
+    var_x.value[1] = 0.0f;
+    var_x.value[2] = 1.5f;
 
     var_b.value[0] = 3.0f;
     var_b.value[1] = -5.0f;
@@ -54,6 +63,7 @@ int main(int argc, char **argv) {
     uint64_t n = ADDLI_topo_sort(ctx, loss, ordering);
 
     ADDLI_compute_forward(ctx, n, ordering);
+    ADDLI_compute_backward(ctx, n, ordering);
 
     print_var(var_x);
     print_var(var_w);
@@ -64,7 +74,6 @@ int main(int argc, char **argv) {
     print_var(var_y);
     print_var(var_loss);
 
-    ADDLI_compute_backward(ctx, n, ordering);
 
 
     return 0;
