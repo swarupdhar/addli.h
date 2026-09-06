@@ -486,6 +486,62 @@ void ADDLI__matmul(uint64_t num_rows_A,
     }
 }
 
+void ADDLI__matmul_transposed(uint64_t num_rows_A,
+                              uint64_t num_cols_A,
+                              bool A_t,
+                              float *A,
+                              uint64_t num_rows_B,
+                              uint64_t num_cols_B,
+                              bool B_t,
+                              float *B,
+                              float *result) {
+    if (!A_t && !B_t) {
+        ADDLI__matmul(num_rows_A, num_cols_A, A, num_rows_B, num_cols_B, B, result);
+        return;
+    }
+
+    uint64_t num_rows_result = A_t? num_cols_A : num_rows_A;
+    uint64_t num_cols_result = B_t? num_rows_B : num_cols_B;
+
+    for (uint64_t i = 0; i < num_rows_result * num_cols_result; i++) {
+        result[i] = 0.0f;
+    }
+
+    if (!A_t && B_t) {
+        for (uint64_t a_row = 0; a_row < num_rows_A; a_row++) {
+            for (uint64_t a_col = 0; a_col < num_cols_A; a_col++) {
+                for (uint64_t b_row = 0; b_row < num_rows_B; b_row++) {
+                    result[a_row * num_cols_result + b_row] +=
+                        A[a_row * num_cols_A + a_col] *
+                        B[b_row * num_cols_B + a_col];
+                }
+            }
+        }
+    }
+    else if (A_t && !B_t) {
+        for (uint64_t a_row = 0; a_row < num_rows_A; a_row++) {
+            for (uint64_t a_col = 0; a_col < num_cols_A; a_col++) {
+                for (uint64_t b_col = 0; b_col < num_cols_B; b_col++) {
+                    result[a_col * num_cols_result + b_col] +=
+                        A[a_row * num_cols_A + a_col] *
+                        B[a_row * num_cols_B + b_col];
+                }
+            }
+        }
+    }
+    else {
+        for (uint64_t a_col = 0; a_col < num_cols_A; a_col++) {
+            for (uint64_t a_row = 0; a_row < num_rows_A; a_row++) {
+                for (uint64_t b_col = 0; b_col < num_cols_B; b_col++) {
+                    result[a_col * num_cols_result + b_col] +=
+                        A[a_row * num_cols_A + a_col] *
+                        B[a_row * num_cols_B + b_col];
+                }
+            }
+        }
+    }
+}
+
 void ADDLI__relu(uint64_t num_rows, uint64_t num_cols, float *A, float *result) {
     for (uint64_t i = 0; i < num_rows * num_cols; i++) {
         result[i] = A[i] > 0 ? A[i] : 0.0f;
