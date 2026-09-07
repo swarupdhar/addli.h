@@ -3,78 +3,58 @@
 #define ADDLI_IMPLEMENTATION
 #include "../addli.h"
 
-void print_var(ADDLI_Node var) {
-    printf("<OP: %s>\n", ADDLI_OP_TO_STR[var.op]);
-    printf("-------------[value]--------------------\n");
-    for (uint64_t row = 0; row < var.nrows; row++) {
-        printf("    ");
-        for (uint64_t col = 0; col < var.ncols; col++) {
-            printf(" %f ", var.value[row * var.ncols + col]);
-        }
-        printf("\n");
-    }
-    printf("-------------[grad]---------------------\n");
-    for (uint64_t row = 0; row < var.nrows; row++) {
-        printf("    ");
-        for (uint64_t col = 0; col < var.ncols; col++) {
-            printf(" %f ", var.grad[row * var.ncols + col]);
-        }
-        printf("\n");
-    }
-    printf("</OP: %s>\n", ADDLI_OP_TO_STR[var.op]);
-}
+
+#define RELU(a) ADDLI_Context__push_relu(&ctx, (a))
+#define ADD(a, b) ADDLI_Context__push_add(&ctx, (a), (b))
+#define MUL(a, b) ADDLI_Context__push_mul(&ctx, (a), (b))
+#define MAT(nrow, ncol, grad) ADDLI_Context__push_none(&ctx, (nrow), (ncol), (grad))
+#define VEC(n, grad) ADDLI_Context__push_none(&ctx, 1, (n), (grad))
+
 
 int main(int argc, char **argv) {
-    ADDLI_ComputeGraph ctx = { 0 };
+    ADDLI_Context ctx = { 0 };
 
-    uint64_t x = ADDLI__Node_none(&ctx, 1, 3, false);
-    uint64_t W = ADDLI__Node_none(&ctx, 3, 2, true);
-    uint64_t xW = ADDLI__Node_mul(&ctx, x, W);
-    uint64_t b = ADDLI__Node_none(&ctx, 1, 2, true);
-    uint64_t xW_plus_b = ADDLI__Node_add(&ctx, xW, b);
-    uint64_t relu = ADDLI__Node_relu(&ctx, xW_plus_b);
+    ADDLI_Index x = VEC(3, false);
+    ADDLI_Index b = VEC(3, true);
+    ADDLI_Index w = MAT(3, 3, true);
+    ADDLI_Index relu = RELU(ADD(MUL(x, w), b));
 
-    uint64_t y = ADDLI__Node_none(&ctx, 1, 2, false);
-    uint64_t loss = ADDLI__Node_mse(&ctx, relu, y);
-
-    ADDLI_Node var_relu = ADDLI_ITON(ctx, relu);
-    ADDLI_Node var_x = ADDLI_ITON(ctx, x);
-    ADDLI_Node var_xW = ADDLI_ITON(ctx, xW);
-    ADDLI_Node var_w = ADDLI_ITON(ctx, W);
-    ADDLI_Node var_b = ADDLI_ITON(ctx, b);
-    ADDLI_Node var_y = ADDLI_ITON(ctx, y);
-    ADDLI_Node var_loss = ADDLI_ITON(ctx, loss);
-    ADDLI_Node var_xW_plus_b = ADDLI_ITON(ctx, xW_plus_b);
+    ADD(x, relu);
 
 
-    var_x.value[0] = 1.0f;
-    var_x.value[1] = 0.0f;
-    var_x.value[2] = 1.5f;
-
-    var_b.value[0] = 3.0f;
-    var_b.value[1] = -5.0f;
-
-    for (uint64_t i = 0; i < var_w.nrows * var_w.ncols; i++) {
-        var_w.value[i] = i;
+    for (ADDLI_UInt i = 1; i < ctx.pos; i++) {
+        printf(" [%d]%s(%d, %d) ",
+               i,
+               ADDLI_OP_TO_STR[ctx.graph[i].op],
+               ctx.graph[i].parents[0],
+               ctx.graph[i].parents[1]);
+        if (i != ctx.pos - 1) {
+            printf("-->");
+        }
     }
+    printf("\n");
+
+    ADDLI_Index topo_order[ctx.pos];
+    ADDLI_UInt n = ADDLI_topo_sort(ctx, ctx.pos - 1, topo_order);
 
 
-    uint64_t ordering[256] = { 0 };
-    uint64_t n = ADDLI_topo_sort(ctx, loss, ordering);
+    for (ADDLI_UInt i = 0; i < n; i++) {
+        ADDLI_Node node = ctx.graph[topo_order[i]];
 
-    ADDLI_compute_forward(ctx, n, ordering);
-    ADDLI_compute_backward(ctx, n, ordering);
+        printf(" [%d]%s(%d, %d) ",
+               topo_order[i],
+               ADDLI_OP_TO_STR[node.op],
+               node.parents[0],
+               node.parents[1]);
+        if (i != n - 1) {
+            printf("<--");
+        }
+    }
+    printf("\n");
 
-    print_var(var_x);
-    print_var(var_w);
-    print_var(var_b);
-    print_var(var_xW);
-    print_var(var_xW_plus_b);
-    print_var(var_relu);
-    print_var(var_y);
-    print_var(var_loss);
 
-
+    ADDLI_Context_init_value_and_grads(&ctx, n, topo_order);
+    // ADDLI_Context_init_scratch_buffer(&ctx);
 
     return 0;
 }

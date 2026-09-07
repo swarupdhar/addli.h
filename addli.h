@@ -12,10 +12,24 @@
 
 #define ADDLI_PANIC(str)                                                       \
     do {                                                                       \
-        fprintf(stderr, "[PANIC] " str "\n");                                  \
+        fprintf(stderr,                                                        \
+                "[PANIC] "                                                     \
+                ADDLI_XSTR(__FILE__) ":" ADDLI_XSTR(__LINE__) " "              \
+                str "\n");                                                     \
         exit(-1);                                                              \
-    } while (0);
-#define ADDLI_TODO() ADDLI_PANIC("TODO: " ADDLI_XSTR(__FILE__) ":" ADDLI_XSTR(__LINE__));
+    } while (0)
+
+#ifndef ADDLI_CALLOC
+#   define ADDLI_CALLOC calloc
+#endif
+
+#ifndef ADDLI_REALLOC
+#   define ADDLI_REALLOC realloc
+#endif
+
+#ifndef ADDLI_FREE
+#   define ADDLI_FREE free
+#endif
 
 #ifdef ADDLI_DEBUG
 #   define ADDLI_DEBUG_EXPR(expr) expr
@@ -23,6 +37,13 @@
 #   define ADDLI_DEBUG_EXPR(expr)
 #endif
 
+
+typedef uint32_t ADDLI_Index;
+typedef uint32_t ADDLI_UInt;
+
+#ifndef ADDLI_FLOAT_T
+#   define ADDLI_FLOAT_T float
+#endif
 
 typedef enum {
     ADDLI_OP_NONE,
@@ -41,59 +62,97 @@ static const char *ADDLI_OP_TO_STR[] = {
 };
 
 typedef struct {
-    uint64_t index;
-    uint64_t parents[2];
-    uint64_t nrows;
-    uint64_t ncols;
-    float *value;
-    float *grad;
-    bool requires_grad;
-    ADDLI_Op op;
+    ADDLI_Index   parents[2];
+    ADDLI_UInt    nrows;
+    ADDLI_UInt    ncols;
+    ADDLI_FLOAT_T *values;
+    ADDLI_FLOAT_T *grads;
+    bool          requires_grad;
+    ADDLI_Op      op;
 } ADDLI_Node;
 
-#define ADDLI_COMPUTE_GRAPH_INIT_CAP 8
+#define ADDLI_COMPUTE_GRAPH_INIT_CAP 64
 
 typedef struct {
-    uint64_t capacity;
-    uint64_t pos;
-    ADDLI_Node *graph;
-} ADDLI_ComputeGraph;
+    ADDLI_UInt    capacity;
+    ADDLI_Index   pos;
+    ADDLI_Node    *graph;
+    ADDLI_FLOAT_T *data;
+    ADDLI_FLOAT_T *scratch;
+} ADDLI_Context;
 
-#ifdef ADDLI_DEBUG
-    ADDLI_Node ADDLI__debug_get_node(ADDLI_ComputeGraph g, uint64_t index) {
-        if (index >= g.capacity) {
-            ADDLI_PANIC("Index out of bounds in ADDLI__debug_get_node")
-        }
-        return g.graph[index];
-    }
-#   define ADDLI_ITON(g, i) ADDLI__debug_get_node((g), (i))
-#else
-#   define ADDLI_ITON(g, i) ((g).graph[(i)])
-#endif
+/**
+ * Generic method for pushing a node `n` onto the computation graph.
+ * Grows `ADDLI_Node*` dynamic array as necessary. Will initialize the dynamic
+ * array if capacity is 0.
+ *
+ * The first element of the dynamic array is treated as a NULL node, i.e.
+ * `ctx.graph[0]` is zeroed out and should be treated as NULL.
+ *
+ * Returns the index where the node was added.
+ */
+ADDLI_Index ADDLI_Context__push(ADDLI_Context *ctx,
+                                ADDLI_Node    n);
 
+/**
+ * Push a node of op type ADDLI_OP_NONE into the computational graph.
+ */
+ADDLI_Index ADDLI_Context__push_none(ADDLI_Context *ctx,
+                                     ADDLI_UInt    nrows,
+                                     ADDLI_UInt    ncols,
+                                     bool          requires_grad);
 
-uint64_t ADDLI__Node_push(ADDLI_ComputeGraph *g,
-                          ADDLI_Node         var);
+/**
+ * Push a node of op type ADDLI_OP_ADD representing node(`a`) + node(`b`).
+ */
+ADDLI_Index ADDLI_Context__push_add(ADDLI_Context *ctx,
+                                    ADDLI_Index   a,
+                                    ADDLI_Index   b);
 
-uint64_t ADDLI__Node_none(ADDLI_ComputeGraph *g,
-                          uint64_t           nrows,
-                          uint64_t           ncols,
-                          bool               requires_grad);
+/**
+ * Push a node of op type ADDLI_OP_MUL representing node(`a`) x node(`b`).
+ */
+ADDLI_Index ADDLI_Context__push_mul(ADDLI_Context *ctx,
+                                    ADDLI_Index   a,
+                                    ADDLI_Index   b);
 
-uint64_t ADDLI__Node_add(ADDLI_ComputeGraph *g,
-                         uint64_t           param_a_idx,
-                         uint64_t           param_b_idx);
+/**
+ * Push a node of op type ADDLI_OP_RELU representing ReLU(node(`i`)).
+ */
+ADDLI_Index ADDLI_Context__push_relu(ADDLI_Context *ctx,
+                                     ADDLI_Index   i);
 
-uint64_t ADDLI__Node_mul(ADDLI_ComputeGraph *g,
-                         uint64_t           param_a_idx,
-                         uint64_t           param_b_idx);
+/**
+ * Push a node of op type ADDLI_OP_MSE representing MSE(node(`a`), node(`b`)).
+ */
+ADDLI_Index ADDLI_Context__push_mse(ADDLI_Context *ctx,
+                                    ADDLI_Index   a,
+                                    ADDLI_Index   b);
 
-uint64_t ADDLI__Node_relu(ADDLI_ComputeGraph *g,
-                          uint64_t           param_idx);
+/**
+ * Performs a depth first search to do topological sort of the compute graph.
+ * Function assumes `result` array is big enough to hold all the indicies of
+ * the nodes in the compute graph.
+ *
+ * Returns number of elements written to result buffer.
+ */
+ADDLI_UInt ADDLI_topo_sort(ADDLI_Context ctx,
+                           ADDLI_Index   index,
+                           ADDLI_Index   *result);
 
-uint64_t ADDLI__Node_mse(ADDLI_ComputeGraph *g,
-                         uint64_t param_a_idx,
-                         uint64_t param_b_idx);
+/**
+ * Allocates memory for all the compute nodes' value and grad matricies and
+ * assigns each nodes' value and grad matrix pointers. Does not allocate grad
+ * matrix memory of nodes that do not require grad. Allocates and assigns
+ * memory in the provided order of nodes - ideally one returned by
+ * `ADDLI_topo_sort`.
+ */
+void ADDLI_Context_init_value_and_grads(ADDLI_Context *ctx,
+                                        ADDLI_UInt    n,
+                                        ADDLI_Index   *order);
+
+void ADDLI_Context_init_scratch_buffer(ADDLI_Context *ctx);
+
 
 void ADDLI__matadd(uint64_t num_rows,
                    uint64_t num_cols,
@@ -131,172 +190,214 @@ void ADDLI__mse(uint64_t num_rows,
                 float    *result);
 
 
-uint64_t ADDLI_topo_sort(ADDLI_ComputeGraph g,
-                         uint64_t           index,
-                         uint64_t           *result);
-
-void ADDLI_zero_grads(ADDLI_ComputeGraph g,
-                      uint64_t           n,
-                      uint64_t           *order);
-
-void ADDLI_compute_forward(ADDLI_ComputeGraph g,
-                           uint64_t           n,
-                           uint64_t           *order);
-
-void ADDLI_compute_backward(ADDLI_ComputeGraph g,
-                            uint64_t           n,
-                            uint64_t           *order);
+// void ADDLI_zero_grads(ADDLI_ComputeGraph g,
+//                       uint64_t           n,
+//                       uint64_t           *order);
+//
+// void ADDLI_compute_forward(ADDLI_ComputeGraph g,
+//                            uint64_t           n,
+//                            uint64_t           *order);
+//
+// void ADDLI_compute_backward(ADDLI_ComputeGraph g,
+//                             uint64_t           n,
+//                             uint64_t           *order);
 
 #endif
 
 
 #ifdef ADDLI_IMPLEMENTATION
 
-uint64_t ADDLI__Node_push(ADDLI_ComputeGraph *g, ADDLI_Node var) {
-    if (g->capacity == 0) {
-        g->capacity = ADDLI_COMPUTE_GRAPH_INIT_CAP;
-        g->pos = 1;
-        g->graph = (ADDLI_Node*) calloc(g->capacity, sizeof(ADDLI_Node));
-        if (g->graph == NULL) {
-            ADDLI_PANIC("WTF could not alloc memory to init compute graph")
+ADDLI_Index ADDLI_Context__push(ADDLI_Context *ctx, ADDLI_Node n) {
+    if (ctx->capacity == 0) {
+        ctx->capacity = ADDLI_COMPUTE_GRAPH_INIT_CAP;
+        ctx->graph = (ADDLI_Node*) ADDLI_CALLOC(ctx->capacity, sizeof(ADDLI_Node));
+        if (ctx->graph == NULL) {
+            ADDLI_PANIC("Something went wrong. Couldn't initialize compute graph.");
         }
+        ctx->graph[0] = (ADDLI_Node) { 0 };
+        ctx->pos = 1;
     }
-    else if (g->pos >= g->capacity) {
-        g->capacity *= 2;
-        g->graph = (ADDLI_Node*) realloc(g->graph, g->capacity * sizeof(ADDLI_Node));
-        if (g->graph == NULL) {
-            ADDLI_PANIC("Could not realloc more memory for compute graph")
+    else if (ctx->pos >= ctx->capacity) {
+        ctx->capacity *= 2;
+        ctx->graph = (ADDLI_Node*) ADDLI_REALLOC(ctx->graph, ctx->capacity * sizeof(ADDLI_Node));
+        if (ctx->graph == NULL) {
+            ADDLI_PANIC("Something went wrong. Couldn't realloc compute graph.");
         }
     }
 
-    uint64_t pos = g->pos++;
-    g->graph[pos] = var;
-    g->graph[pos].index = pos;
+    ADDLI_Index pos = ctx->pos++;
+    ctx->graph[pos] = n;
 
     return pos;
 }
 
-uint64_t ADDLI__Node_none(ADDLI_ComputeGraph *g,
-                          uint64_t nrows,
-                          uint64_t ncols,
-                          bool requires_grad) {
-    ADDLI_Node var = (ADDLI_Node) {
-        .index = 0,
-        .parents = { 0, 0 },
-        .nrows = nrows,
-        .ncols = ncols,
-        .value = (float*) calloc(nrows * ncols, sizeof(float)),
-        .grad = (float*) calloc(nrows * ncols, sizeof(float)),
-        .requires_grad = requires_grad,
-        .op = ADDLI_OP_NONE,
-    };
-
-    return ADDLI__Node_push(g, var);
+ADDLI_Index ADDLI_Context__push_none(ADDLI_Context *ctx,
+                                     ADDLI_UInt nrows,
+                                     ADDLI_UInt ncols,
+                                     bool requires_grad) {
+    return ADDLI_Context__push(ctx, (ADDLI_Node) {
+        .parents        = { 0, 0 },
+        .nrows          = nrows,
+        .ncols          = ncols,
+        .values         = NULL,
+        .grads          = NULL,
+        .requires_grad  = requires_grad,
+        .op             = ADDLI_OP_NONE
+    });
 }
 
-uint64_t ADDLI__Node_add(ADDLI_ComputeGraph *g,
-                         uint64_t param_a_idx,
-                         uint64_t param_b_idx) {
-    uint64_t nrows = g->graph[param_a_idx].nrows;
-    uint64_t ncols = g->graph[param_a_idx].ncols;
-    bool requires_grad = g->graph[param_a_idx].requires_grad ||
-                         g->graph[param_b_idx].requires_grad;
+ADDLI_Index ADDLI_Context__push_add(ADDLI_Context *ctx, ADDLI_Index a, ADDLI_Index b) {
+    ADDLI_DEBUG_EXPR(
+        if (a >= ctx->pos || b >= ctx->pos) {
+            ADDLI_PANIC("Provided out of bounds index.");
+        }
+    );
 
-    ADDLI_Node var = (ADDLI_Node) {
-        .index = 0,
-        .parents = { param_a_idx, param_b_idx },
-        .nrows = nrows,
-        .ncols = ncols,
-        .value = (float*) calloc(nrows * ncols, sizeof(float)),
-        .grad = requires_grad? (float*) calloc(nrows * ncols, sizeof(float)) : NULL,
-        .requires_grad = requires_grad,
-        .op = ADDLI_OP_ADD,
-    };
+    ADDLI_Node node_a = ctx->graph[a];
+    ADDLI_Node node_b = ctx->graph[b];
 
-    return ADDLI__Node_push(g, var);
+    ADDLI_DEBUG_EXPR(
+        if (node_a.nrows != node_b.nrows || node_a.ncols != node_b.ncols) {
+            ADDLI_PANIC("Trying to create node of type ADDLI_OP_ADD with mismatched matrix sizes.");
+        }
+    );
+
+    ADDLI_UInt nrows = node_a.nrows;
+    ADDLI_UInt ncols = node_a.ncols;
+
+    return ADDLI_Context__push(ctx, (ADDLI_Node) {
+        .parents        = { a, b },
+        .nrows          = nrows,
+        .ncols          = ncols,
+        .values         = NULL,
+        .grads          = NULL,
+        .requires_grad  = node_a.requires_grad | node_b.requires_grad,
+        .op             = ADDLI_OP_ADD
+    });
 }
 
-uint64_t ADDLI__Node_mul(ADDLI_ComputeGraph *g,
-                         uint64_t param_a_idx,
-                         uint64_t param_b_idx) {
-    uint64_t nrows = g->graph[param_a_idx].nrows;
-    uint64_t ncols = g->graph[param_b_idx].ncols;
-    bool requires_grad = g->graph[param_a_idx].requires_grad ||
-                         g->graph[param_b_idx].requires_grad;
+ADDLI_Index ADDLI_Context__push_mul(ADDLI_Context *ctx, ADDLI_Index a, ADDLI_Index b) {
+    ADDLI_DEBUG_EXPR(
+        if (a >= ctx->pos || b >= ctx->pos) {
+            ADDLI_PANIC("Provided out of bounds index.");
+        }
+    );
 
-    ADDLI_Node var = (ADDLI_Node) {
-        .index = 0,
-        .parents = { param_a_idx, param_b_idx },
-        .nrows = nrows,
-        .ncols = ncols,
-        .value = (float*) calloc(nrows * ncols, sizeof(float)),
-        .grad = requires_grad? (float*) calloc(nrows * ncols, sizeof(float)) : NULL,
-        .requires_grad = requires_grad,
-        .op = ADDLI_OP_MUL,
-    };
+    ADDLI_Node node_a = ctx->graph[a];
+    ADDLI_Node node_b = ctx->graph[b];
 
-    return ADDLI__Node_push(g, var);
+    ADDLI_DEBUG_EXPR(
+        if (node_a.ncols != node_b.nrows) {
+            ADDLI_PANIC("Trying to create node of type ADDLI_OP_MUL with incompatible matrix sizes.");
+        }
+    );
+
+    return ADDLI_Context__push(ctx, (ADDLI_Node) {
+        .parents        = { a, b },
+        .nrows          = node_a.nrows,
+        .ncols          = node_b.ncols,
+        .values         = NULL,
+        .grads          = NULL,
+        .requires_grad  = node_a.requires_grad | node_b.requires_grad,
+        .op             = ADDLI_OP_MUL
+    });
 }
 
-uint64_t ADDLI__Node_relu(ADDLI_ComputeGraph *g, uint64_t param_idx) {
-    uint64_t nrows = g->graph[param_idx].nrows;
-    uint64_t ncols = g->graph[param_idx].ncols;
-    bool requires_grad = g->graph[param_idx].requires_grad;
+ADDLI_Index ADDLI_Context__push_relu(ADDLI_Context *ctx, ADDLI_Index i) {
+    ADDLI_DEBUG_EXPR(
+        if (i >= ctx->pos) {
+            ADDLI_PANIC("Provided out of bounds index.");
+        }
+    );
 
-    ADDLI_Node var = (ADDLI_Node) {
-        .index = 0,
-        .parents = { param_idx, 0 },
-        .nrows = nrows,
-        .ncols = ncols,
-        .value = (float*) calloc(nrows * ncols, sizeof(float)),
-        .grad = requires_grad? (float*) calloc(nrows * ncols, sizeof(float)) : NULL,
-        .requires_grad = requires_grad,
-        .op = ADDLI_OP_RELU,
-    };
+    ADDLI_Node node_i = ctx->graph[i];
 
-    return ADDLI__Node_push(g, var);
+    return ADDLI_Context__push(ctx, (ADDLI_Node) {
+        .parents        = { i, 0 },
+        .nrows          = node_i.nrows,
+        .ncols          = node_i.ncols,
+        .values         = NULL,
+        .grads          = NULL,
+        .requires_grad  = node_i.requires_grad,
+        .op             = ADDLI_OP_RELU
+    });
 }
 
-uint64_t ADDLI__Node_mse(ADDLI_ComputeGraph *g,
-                         uint64_t param_a_idx,
-                         uint64_t param_b_idx) {
-    ADDLI_Node var = (ADDLI_Node) {
-        .index = 0,
-        .parents = { param_a_idx, param_b_idx },
-        .nrows = 1,
-        .ncols = 1,
-        .value = (float*) calloc(1, sizeof(float)),
-        .grad = (float*) calloc(1, sizeof(float)),
-        .requires_grad = true,
-        .op = ADDLI_OP_MSE,
-    };
+ADDLI_Index ADDLI_Context__push_mse(ADDLI_Context *ctx, ADDLI_Index a, ADDLI_Index b) {
+    ADDLI_DEBUG_EXPR(
+        if (a >= ctx->pos || b >= ctx->pos) {
+            ADDLI_PANIC("Provided out of bounds index.");
+        }
+    );
 
-    return ADDLI__Node_push(g, var);
+    ADDLI_Node node_a = ctx->graph[a];
+    ADDLI_Node node_b = ctx->graph[b];
+
+    ADDLI_DEBUG_EXPR(
+        if (node_a.nrows != node_b.nrows || node_a.ncols != node_b.ncols) {
+            ADDLI_PANIC("Trying to create node of type ADDLI_OP_MSE with mismatched matrix sizes.");
+        }
+    );
+
+    return ADDLI_Context__push(ctx, (ADDLI_Node) {
+        .parents        = { a, b },
+        .nrows          = node_a.nrows,
+        .ncols          = node_a.ncols,
+        .values         = NULL,
+        .grads          = NULL,
+        .requires_grad  = node_a.requires_grad | node_b.requires_grad,
+        .op             = ADDLI_OP_MSE
+    });
 }
 
-uint64_t ADDLI_topo_sort(ADDLI_ComputeGraph g, uint64_t index, uint64_t *result) {
-    uint64_t *stack = (uint64_t*) calloc(g.pos, sizeof(uint64_t));
-    uint64_t stack_count = 0;
-    uint64_t result_idx = 0;
+ADDLI_UInt ADDLI_topo_sort(ADDLI_Context ctx, ADDLI_Index index, ADDLI_Index *result) {
+    ADDLI_DEBUG_EXPR(
+        if (index >= ctx.pos)
+            ADDLI_PANIC("Out of bounds index.");
+    );
+
+    bool *visited = ADDLI_CALLOC(ctx.pos, sizeof(bool));
+    for (ADDLI_UInt i = 0; i < ctx.pos; i++) {
+        visited[i] = false;
+    }
+
+    ADDLI_Index *stack = ADDLI_CALLOC(ctx.pos, sizeof(ADDLI_Index));
+    ADDLI_UInt stack_count = 0;
+
+    ADDLI_UInt result_idx = 0;
+
+    ADDLI_Node curr;
 
     stack[stack_count++] = index;
 
     while (stack_count--) {
         index = stack[stack_count];
+        if (visited[index]) continue;
+
         result[result_idx++] = index;
+        visited[index] = true;
 
-        ADDLI_Node curr_var = ADDLI_ITON(g, index);
+        curr = ctx.graph[index];
 
-        uint64_t parent1 = curr_var.parents[0];
-        uint64_t parent2 = curr_var.parents[1];
-
-        if (parent1) stack[stack_count++] = parent1;
-        if (parent2) stack[stack_count++] = parent2;
+        if (curr.parents[0] != 0 && !visited[curr.parents[0]]) {
+            stack[stack_count++] = curr.parents[0];
+        }
+        if (curr.parents[1] != 0 && !visited[curr.parents[1]]) {
+            stack[stack_count++] = curr.parents[1];
+        }
     }
 
-    free(stack);
+    ADDLI_FREE(stack);
+    ADDLI_FREE(visited);
+
     return result_idx;
 }
+
+void ADDLI_Context_init_value_and_grads(ADDLI_Context *ctx, ADDLI_UInt n, ADDLI_Index *order) {
+    ADDLI_PANIC("Unimplemented");
+}
+
+#if 0
 
 void ADDLI_compute_forward(ADDLI_ComputeGraph g, uint64_t n, uint64_t *order) {
     ADDLI_DEBUG_EXPR(
@@ -589,6 +690,7 @@ void ADDLI__mse(uint64_t num_rows, uint64_t num_cols, float *A, float *B, float 
     }
     result[0] /= (float) (num_rows * num_cols);
 }
+#endif
 
 #endif
 
