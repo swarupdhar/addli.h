@@ -130,9 +130,9 @@ ADDLI_Index ADDLI_Context__push_mse(ADDLI_Context *ctx,
                                     ADDLI_Index   b);
 
 /**
- * Performs a depth first search to do topological sort of the compute graph.
- * Function assumes `result` array is big enough to hold all the indicies of
- * the nodes in the compute graph.
+ * Performs a depth first search starting from index to do topological sort of
+ * the compute graph. Function assumes `result` array is big enough to hold all
+ * the indicies of the nodes in the compute graph.
  *
  * Returns number of elements written to result buffer.
  */
@@ -147,12 +147,43 @@ ADDLI_UInt ADDLI_topo_sort(ADDLI_Context ctx,
  * memory in the provided order of nodes - ideally one returned by
  * `ADDLI_topo_sort`.
  */
-void ADDLI_Context_init_value_and_grads(ADDLI_Context *ctx,
-                                        ADDLI_UInt    n,
-                                        ADDLI_Index   *order);
+void ADDLI_Context__init_value_and_grads(ADDLI_Context *ctx,
+                                         ADDLI_UInt    n,
+                                         ADDLI_Index   *order);
 
-void ADDLI_Context_init_scratch_buffer(ADDLI_Context *ctx);
+/**
+ * Allocate a scratch buffer big enough to hold the max sized matrix. Used
+ * during gradient computations.
+ */
+void ADDLI_Context__init_scratch_buffer(ADDLI_Context *ctx);
 
+/**
+ * Copy data into node's value. Does not perform any bounds check. Assumes data
+ * matches the number of elements in node's matrix, i.e. assumes data has
+ * nrows x ncols many items.
+ */
+void ADDLI_Context__set_value(ADDLI_Context ctx,
+                              ADDLI_Index   i,
+                              ADDLI_FLOAT_T *data);
+
+/**
+ * Run the computation.
+ */
+void ADDLI_compute_forward(ADDLI_Context ctx,
+                           ADDLI_UInt    n,
+                           ADDLI_Index   *order);
+
+/**
+ * Zero out all of the gradients.
+ */
+void ADDLI_zero_grad(ADDLI_Context ctx);
+
+/**
+ * Run the backward gradients of the computation.
+ */
+void ADDLI_compute_backward(ADDLI_Context ctx,
+                            ADDLI_UInt    n,
+                            ADDLI_Index   *order);
 
 void ADDLI__matadd(uint64_t num_rows,
                    uint64_t num_cols,
@@ -188,20 +219,6 @@ void ADDLI__mse(uint64_t num_rows,
                 float    *A,
                 float    *B,
                 float    *result);
-
-
-// void ADDLI_zero_grads(ADDLI_ComputeGraph g,
-//                       uint64_t           n,
-//                       uint64_t           *order);
-//
-// void ADDLI_compute_forward(ADDLI_ComputeGraph g,
-//                            uint64_t           n,
-//                            uint64_t           *order);
-//
-// void ADDLI_compute_backward(ADDLI_ComputeGraph g,
-//                             uint64_t           n,
-//                             uint64_t           *order);
-
 #endif
 
 
@@ -393,9 +410,74 @@ ADDLI_UInt ADDLI_topo_sort(ADDLI_Context ctx, ADDLI_Index index, ADDLI_Index *re
     return result_idx;
 }
 
-void ADDLI_Context_init_value_and_grads(ADDLI_Context *ctx, ADDLI_UInt n, ADDLI_Index *order) {
-    ADDLI_PANIC("Unimplemented");
+void ADDLI_Context__init_value_and_grads(ADDLI_Context *ctx, ADDLI_UInt n, ADDLI_Index *order) {
+    uint64_t total = 0;
+
+    for (ADDLI_UInt i = 0; i < n; i++) {
+        ADDLI_Index idx = order[i];
+        uint64_t mat_size = ctx->graph[idx].nrows * ctx->graph[idx].ncols;
+
+        if (!mat_size) continue;
+
+        total += mat_size;
+        if (ctx->graph[idx].requires_grad) {
+            total += mat_size;
+        }
+    }
+
+    ctx->data = ADDLI_CALLOC(total, sizeof(*ctx->data));
+
+    if (!ctx->data) {
+        ADDLI_PANIC("Could not allocate memory for data.");
+    }
+
+    float *pos = ctx->data;
+
+    for (ADDLI_UInt i = 0; i < n; i++) {
+        ADDLI_Index idx = order[i];
+        uint64_t mat_size = ctx->graph[idx].nrows * ctx->graph[idx].ncols;
+
+        if (!mat_size) continue;
+
+        ctx->graph[idx].values = pos;
+        pos += mat_size;
+
+        if (ctx->graph[idx].requires_grad) {
+            ctx->graph[idx].grads = pos;
+            pos += mat_size;
+        }
+    }
 }
+
+void ADDLI_Context__init_scratch_buffer(ADDLI_Context *ctx) {
+    uint64_t max_mat_size = 0;
+    for (ADDLI_UInt i = 0; i < ctx->pos; i++) {
+        uint64_t mat_size = ctx->graph[i].nrows * ctx->graph[i].ncols;
+        if (mat_size > max_mat_size) max_mat_size = mat_size;
+    }
+
+    ctx->scratch = ADDLI_CALLOC(max_mat_size, sizeof(*ctx->scratch));
+    if (!ctx->scratch) ADDLI_PANIC("Could not allocate scratch buffer memory.");
+}
+
+void ADDLI_Context__set_value(ADDLI_Context ctx, ADDLI_Index i, ADDLI_FLOAT_T *data) {
+    for (uint64_t i = 0; i < ctx.graph[i].nrows * ctx.graph[i].ncols; i++) {
+        ctx.graph[i].values[i] = data[i];
+    }
+}
+
+void ADDLI_compute_forward(ADDLI_Context ctx, ADDLI_UInt n, ADDLI_Index *order) {
+    ADDLI_PANIC("Not implemented");
+}
+
+void ADDLI_zero_grad(ADDLI_Context ctx) {
+    ADDLI_PANIC("Not implemented");
+}
+
+void ADDLI_compute_backward(ADDLI_Context ctx, ADDLI_UInt n, ADDLI_Index *order) {
+    ADDLI_PANIC("Not implemented");
+}
+
 
 #if 0
 

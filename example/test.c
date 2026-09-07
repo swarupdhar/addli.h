@@ -37,7 +37,6 @@ int main(int argc, char **argv) {
     ADDLI_Index topo_order[ctx.pos];
     ADDLI_UInt n = ADDLI_topo_sort(ctx, ctx.pos - 1, topo_order);
 
-
     for (ADDLI_UInt i = 0; i < n; i++) {
         ADDLI_Node node = ctx.graph[topo_order[i]];
 
@@ -53,8 +52,29 @@ int main(int argc, char **argv) {
     printf("\n");
 
 
-    ADDLI_Context_init_value_and_grads(&ctx, n, topo_order);
-    // ADDLI_Context_init_scratch_buffer(&ctx);
+    ADDLI_Context__init_value_and_grads(&ctx, n, topo_order);
+
+    for (ADDLI_UInt i = 0; i < n; i++) {
+        ADDLI_Node node = ctx.graph[topo_order[i]];
+        printf("[%d] Values @ %p Grads @ %p\n", topo_order[i], node.values, node.grads);
+    }
+
+    ADDLI_FLOAT_T x_data[] = { 1.0f, 1.0f, 1.0f };
+    ADDLI_FLOAT_T b_data[] = { 2.0f, 2.0f, 2.0f };
+    ADDLI_FLOAT_T w_data[] = {
+        0.5f, 0.5f, 0.5f, 
+        1.5f, 2.5f, 3.5f, 
+        0.1f, 0.1f, 9.5f, 
+    };
+
+    ADDLI_Context__init_scratch_buffer(&ctx);
+
+    ADDLI_Context__set_value(ctx, x, x_data);
+    ADDLI_Context__set_value(ctx, b, b_data);
+    ADDLI_Context__set_value(ctx, w, w_data);
+
+    ADDLI_compute_forward(ctx, n, topo_order);
+
 
     return 0;
 }
