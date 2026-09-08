@@ -10,6 +10,31 @@
 #define MAT(nrow, ncol, grad) ADDLI_Context__push_none(&ctx, (nrow), (ncol), (grad))
 #define VEC(n, grad) ADDLI_Context__push_none(&ctx, 1, (n), (grad))
 
+void mat_print(ADDLI_Node n) {
+    printf("[%s]", ADDLI_OP_TO_STR[n.op]);
+    printf("\n");
+    for (ADDLI_UInt i = 0; i < n.nrows; i++) {
+        for (ADDLI_UInt j = 0; j < n.ncols; j++) {
+            printf(" %f ",
+                   n.values[i * n.ncols + j]);
+        }
+        printf("\n");
+    }
+}
+
+void grad_print(ADDLI_Node n) {
+    if (!n.requires_grad) return;
+    printf("[%s]", ADDLI_OP_TO_STR[n.op]);
+    printf("\n");
+    for (ADDLI_UInt i = 0; i < n.nrows; i++) {
+        for (ADDLI_UInt j = 0; j < n.ncols; j++) {
+            printf(" %f ",
+                   n.grads[i * n.ncols + j]);
+        }
+        printf("\n");
+    }
+}
+
 
 int main(int argc, char **argv) {
     ADDLI_Context ctx = { 0 };
@@ -19,7 +44,10 @@ int main(int argc, char **argv) {
     ADDLI_Index w = MAT(3, 3, true);
     ADDLI_Index relu = RELU(ADD(MUL(x, w), b));
 
-    ADD(x, relu);
+    ADDLI_Index out = ADD(x, relu);
+
+    ADDLI_Index y = VEC(3, false);
+    ADDLI_Index loss = ADDLI_Context__push_mse(&ctx, out, y);
 
 
     for (ADDLI_UInt i = 1; i < ctx.pos; i++) {
@@ -56,15 +84,15 @@ int main(int argc, char **argv) {
 
     for (ADDLI_UInt i = 0; i < n; i++) {
         ADDLI_Node node = ctx.graph[topo_order[i]];
-        printf("[%d] Values @ %p Grads @ %p\n", topo_order[i], node.values, node.grads);
+        printf("--[%d] Values @ %p Grads @ %p\n", topo_order[i], node.values, node.grads);
     }
 
     ADDLI_FLOAT_T x_data[] = { 1.0f, 1.0f, 1.0f };
-    ADDLI_FLOAT_T b_data[] = { 2.0f, 2.0f, 2.0f };
+    ADDLI_FLOAT_T b_data[] = { 0.0f, -2.0f, 2.0f };
     ADDLI_FLOAT_T w_data[] = {
-        0.5f, 0.5f, 0.5f, 
-        1.5f, 2.5f, 3.5f, 
-        0.1f, 0.1f, 9.5f, 
+        1.0f, 0.0f, 0.0f, 
+        0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 1.0f
     };
 
     ADDLI_Context__init_scratch_buffer(&ctx);
@@ -74,6 +102,19 @@ int main(int argc, char **argv) {
     ADDLI_Context__set_value(ctx, w, w_data);
 
     ADDLI_compute_forward(ctx, n, topo_order);
+
+    mat_print(ctx.graph[x]);
+    mat_print(ctx.graph[w]);
+    mat_print(ctx.graph[b]);
+    mat_print(ctx.graph[relu]);
+    mat_print(ctx.graph[out]);
+
+    ADDLI_zero_grad(ctx);
+    ADDLI_compute_backward(ctx, n, topo_order);
+
+    for (ADDLI_UInt i = 0; i < n; i++) {
+        grad_print(ctx.graph[topo_order[i]]);
+    }
 
 
     return 0;

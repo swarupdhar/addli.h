@@ -185,40 +185,40 @@ void ADDLI_compute_backward(ADDLI_Context ctx,
                             ADDLI_UInt    n,
                             ADDLI_Index   *order);
 
-void ADDLI__matadd(uint64_t num_rows,
-                   uint64_t num_cols,
-                   float    *A,
-                   float    *B,
-                   float    *result);
+void ADDLI__matadd(ADDLI_UInt    num_rows,
+                   ADDLI_UInt    num_cols,
+                   ADDLI_FLOAT_T *A,
+                   ADDLI_FLOAT_T *B,
+                   ADDLI_FLOAT_T *result);
 
-void ADDLI__matmul(uint64_t num_rows_A,
-                   uint64_t num_cols_A,
-                   float    *A,
-                   uint64_t num_rows_B,
-                   uint64_t num_cols_B,
-                   float    *B,
-                   float    *result);
+void ADDLI__matmul(ADDLI_UInt    num_rows_A,
+                   ADDLI_UInt    num_cols_A,
+                   ADDLI_FLOAT_T *A,
+                   ADDLI_UInt    num_rows_B,
+                   ADDLI_UInt    num_cols_B,
+                   ADDLI_FLOAT_T *B,
+                   ADDLI_FLOAT_T *result);
 
-void ADDLI__matmul_transposed(uint64_t num_rows_A,
-                              uint64_t num_cols_A,
-                              bool     A_t,
-                              float    *A,
-                              uint64_t num_rows_B,
-                              uint64_t num_cols_B,
-                              bool     B_t,
-                              float    *B,
-                              float    *result);
+void ADDLI__matmul_transposed(ADDLI_UInt    num_rows_A,
+                              ADDLI_UInt    num_cols_A,
+                              bool          A_t,
+                              ADDLI_FLOAT_T *A,
+                              ADDLI_UInt    num_rows_B,
+                              ADDLI_UInt    num_cols_B,
+                              bool          B_t,
+                              ADDLI_FLOAT_T *B,
+                              ADDLI_FLOAT_T *result);
 
-void ADDLI__relu(uint64_t num_rows,
-                 uint64_t num_cols,
-                 float    *A,
-                 float    *result);
+void ADDLI__relu(ADDLI_UInt    num_rows,
+                 ADDLI_UInt    num_cols,
+                 ADDLI_FLOAT_T *A,
+                 ADDLI_FLOAT_T *result);
 
-void ADDLI__mse(uint64_t num_rows,
-                uint64_t num_cols,
-                float    *A,
-                float    *B,
-                float    *result);
+void ADDLI__mse(ADDLI_UInt    num_rows,
+                ADDLI_UInt    num_cols,
+                ADDLI_FLOAT_T *A,
+                ADDLI_FLOAT_T *B,
+                ADDLI_FLOAT_T *result);
 #endif
 
 
@@ -358,8 +358,8 @@ ADDLI_Index ADDLI_Context__push_mse(ADDLI_Context *ctx, ADDLI_Index a, ADDLI_Ind
 
     return ADDLI_Context__push(ctx, (ADDLI_Node) {
         .parents        = { a, b },
-        .nrows          = node_a.nrows,
-        .ncols          = node_a.ncols,
+        .nrows          = 1,
+        .ncols          = 1,
         .values         = NULL,
         .grads          = NULL,
         .requires_grad  = node_a.requires_grad | node_b.requires_grad,
@@ -460,230 +460,182 @@ void ADDLI_Context__init_scratch_buffer(ADDLI_Context *ctx) {
     if (!ctx->scratch) ADDLI_PANIC("Could not allocate scratch buffer memory.");
 }
 
-void ADDLI_Context__set_value(ADDLI_Context ctx, ADDLI_Index i, ADDLI_FLOAT_T *data) {
-    for (uint64_t i = 0; i < ctx.graph[i].nrows * ctx.graph[i].ncols; i++) {
-        ctx.graph[i].values[i] = data[i];
+void ADDLI_Context__set_value(ADDLI_Context ctx, ADDLI_Index n, ADDLI_FLOAT_T *data) {
+    for (uint64_t i = 0; i < ctx.graph[n].nrows * ctx.graph[n].ncols; i++) {
+        ctx.graph[n].values[i] = data[i];
     }
 }
 
 void ADDLI_compute_forward(ADDLI_Context ctx, ADDLI_UInt n, ADDLI_Index *order) {
-    ADDLI_PANIC("Not implemented");
+    for (ADDLI_UInt i = 0; i < n; i++) {
+        ADDLI_UInt reversed = n - i - 1;
+
+        ADDLI_Node curr_node = ctx.graph[order[reversed]];
+        ADDLI_Node p1 = ctx.graph[curr_node.parents[0]];
+        ADDLI_Node p2 = ctx.graph[curr_node.parents[1]];
+
+        switch (curr_node.op) {
+            case ADDLI_OP_NONE: break;
+            case ADDLI_OP_ADD:
+                ADDLI__matadd(curr_node.nrows,
+                              curr_node.ncols,
+                              p1.values,
+                              p2.values,
+                              curr_node.values);
+                break;
+            case ADDLI_OP_MUL:
+                ADDLI__matmul(p1.nrows,
+                              p1.ncols,
+                              p1.values,
+                              p2.nrows,
+                              p2.ncols,
+                              p2.values,
+                              curr_node.values);
+                break;
+            case ADDLI_OP_RELU:
+                ADDLI__relu(curr_node.nrows,
+                            curr_node.ncols,
+                            p1.values,
+                            curr_node.values);
+                break;
+            case ADDLI_OP_MSE:
+                ADDLI__mse(curr_node.nrows,
+                           curr_node.ncols,
+                           p1.values,
+                           p2.values,
+                           curr_node.values);
+                break;
+            default:
+                ADDLI_PANIC("Unknown operation.");
+        }
+    }
 }
 
 void ADDLI_zero_grad(ADDLI_Context ctx) {
-    ADDLI_PANIC("Not implemented");
+    for (ADDLI_Index n = 0; n < ctx.pos; n++) {
+        if (!ctx.graph[n].requires_grad) continue;
+        for (uint64_t i = 0; i < ctx.graph[n].nrows * ctx.graph[n].ncols; i++) {
+            ctx.graph[n].grads[i] = 0.0f;
+        }
+    }
 }
 
 void ADDLI_compute_backward(ADDLI_Context ctx, ADDLI_UInt n, ADDLI_Index *order) {
-    ADDLI_PANIC("Not implemented");
-}
-
-
-#if 0
-
-void ADDLI_compute_forward(ADDLI_ComputeGraph g, uint64_t n, uint64_t *order) {
     ADDLI_DEBUG_EXPR(
-        if (order == NULL) ADDLI_PANIC("order is null for some reason")
-    )
-    for (uint64_t i = n - 1; i != -1; i--) {
-        ADDLI_Node var = ADDLI_ITON(g, order[i]);
-        ADDLI_Node parent1 = ADDLI_ITON(g, var.parents[0]);
-        ADDLI_Node parent2 = ADDLI_ITON(g, var.parents[1]);
+        if (!ctx.scratch)
+            ADDLI_PANIC("Need scratch memory initialized to hold intermediate calculations.");
+        ADDLI_Node node = ctx.graph[order[0]];
+        if (node.nrows != 1 || node.ncols != 1)
+            ADDLI_PANIC("Final node / loss must be a scalar quantity.");
+    );
 
-        switch (var.op) {
-            case ADDLI_OP_ADD: {
-                ADDLI_DEBUG_EXPR(
-                    if (parent1.nrows != parent2.nrows || parent1.ncols != parent2.ncols) {
-                        ADDLI_PANIC("Mismatched matrix dimensions when adding matricies")
-                    }
-                )
-                ADDLI__matadd(parent1.nrows,
-                              parent1.ncols,
-                              parent1.value,
-                              parent2.value,
-                              var.value);
-            } break;
-            case ADDLI_OP_MUL: {
-                ADDLI_DEBUG_EXPR(
-                    if (parent1.ncols != parent2.nrows || var.nrows != parent1.nrows ||
-                        var.ncols != parent2.ncols) {
-                        ADDLI_PANIC("Mismatched matrix dimensions when multiplying matricies")
-                    }
-                )
-                ADDLI__matmul(parent1.nrows,
-                              parent1.ncols,
-                              parent1.value,
-                              parent2.nrows,
-                              parent2.ncols,
-                              parent2.value,
-                              var.value);
-            } break;
-            case ADDLI_OP_RELU: {
-                ADDLI_DEBUG_EXPR(
-                    if (var.nrows != parent1.nrows || var.ncols != parent1.ncols) {
-                        ADDLI_PANIC("Mismatched matrix dimensions when performing relu")
-                    }
-                )
-                ADDLI__relu(parent1.nrows, parent1.ncols, parent1.value, var.value);
-            } break;
-            case ADDLI_OP_MSE:
-            {
-                ADDLI_DEBUG_EXPR(
-                    if (var.nrows != 1 || var.ncols != 1) {
-                        ADDLI_PANIC("Mismatched matrix dimensions when performing MSE")
-                    }
-                )
-                ADDLI__mse(parent1.nrows,
-                           parent1.ncols,
-                           parent1.value,
-                           parent2.value,
-                           var.value);
-            } break;
-            case ADDLI_OP_NONE: break;
-            default:
-                ADDLI_PANIC("Unknown / unimplemented operation: hit default case")
-        }
-    }
-}
+    ctx.graph[order[0]].grads[0] = 1.0f;
 
-void ADDLI_compute_backward(ADDLI_ComputeGraph g, uint64_t n, uint64_t *order) {
-    ADDLI_DEBUG_EXPR(
-        if (order == NULL) {
-            ADDLI_PANIC("order can't be null in compute_backward")
-        }
+    for (ADDLI_UInt i = 0; i < n; i++) {
+        ADDLI_Node curr_node = ctx.graph[order[i]];
+        if (!curr_node.requires_grad) continue;
 
-        ADDLI_Node node = ADDLI_ITON(g, order[0]);
-        if (node.nrows != 1 || node.ncols != 1) {
-            ADDLI_PANIC("Final node in compute graph must be a scalar")
-        }
-    )
-
-    g.graph[order[0]].grad[0] = 1.0f;
-
-    for (uint64_t i = 0; i < n; i++) {
-        ADDLI_Node curr_node = ADDLI_ITON(g, order[i]);
-
-        if (!curr_node.requires_grad) {
-            continue;
-        }
-
-        ADDLI_Node parent1 = ADDLI_ITON(g, curr_node.parents[0]);
-        ADDLI_Node parent2 = ADDLI_ITON(g, curr_node.parents[1]);
+        ADDLI_Node p1 = ctx.graph[curr_node.parents[0]];
+        ADDLI_Node p2 = ctx.graph[curr_node.parents[1]];
 
         switch (curr_node.op) {
+            case ADDLI_OP_NONE: break;
             case ADDLI_OP_ADD: {
-                if (parent1.requires_grad) {
-                    for (uint64_t i = 0; i < parent1.nrows * parent1.ncols; i++) {
-                        parent1.grad[i] += curr_node.grad[i];
-                    }
+                if (p1.requires_grad) {
+                    ADDLI__matadd(curr_node.nrows,
+                                  curr_node.ncols,
+                                  curr_node.grads,
+                                  p1.grads,
+                                  p1.grads);
                 }
-                if (parent2.requires_grad) {
-                    for (uint64_t i = 0; i < parent1.nrows * parent1.ncols; i++) {
-                        parent2.grad[i] += curr_node.grad[i];
+
+                if (p2.requires_grad) {
+                    ADDLI__matadd(curr_node.nrows,
+                                  curr_node.ncols,
+                                  curr_node.grads,
+                                  p2.grads,
+                                  p2.grads);
+                }
+            } break;
+            case ADDLI_OP_RELU: {
+                if (p1.requires_grad) {
+                    for (uint64_t j = 0; j < p1.nrows * p1.ncols; j++) {
+                        p1.grads[j] += p1.values[j] > 0 ?
+                                       curr_node.grads[j] :
+                                       0;
                     }
                 }
             } break;
             case ADDLI_OP_MUL: {
-                // parent1 * parent2
-                if (parent1.requires_grad) {
-                    // TODO: this is WRONG! we can't just replace the grad
-                    //       we must add to the grad
-                    //       so we need to do the multiplication on a scratch
-                    //       buffer or something
+                if (p1.requires_grad) {
                     ADDLI__matmul_transposed(curr_node.nrows,
                                              curr_node.ncols,
                                              false,
-                                             curr_node.grad,
-                                             parent2.nrows,
-                                             parent2.ncols,
+                                             curr_node.grads,
+                                             p2.nrows,
+                                             p2.ncols,
                                              true,
-                                             parent2.value,
-                                             parent1.grad);
+                                             p2.values,
+                                             ctx.scratch);
+                    ADDLI__matadd(p1.nrows,
+                                  p1.ncols,
+                                  p1.grads,
+                                  ctx.scratch,
+                                  p1.grads);
                 }
-                if (parent2.requires_grad) {
-                    // TODO: this is WRONG! we can't just replace the grad
-                    //       we must add to the grad
-                    //       so we need to do the multiplication on a scratch
-                    //       buffer or something
-                    ADDLI__matmul_transposed(parent1.nrows,
-                                             parent1.ncols,
-                                             true,
-                                             parent1.value,
-                                             curr_node.nrows,
+                if (p2.requires_grad) {
+                    ADDLI__matmul_transposed(curr_node.nrows,
                                              curr_node.ncols,
                                              false,
-                                             curr_node.grad,
-                                             parent2.grad);
-                }
-            } break;
-            case ADDLI_OP_RELU: {
-                if (parent1.requires_grad) {
-                    for (uint64_t i = 0; i < parent1.nrows * parent1.ncols; i++) {
-                        parent1.grad[i] += parent1.value[i] > 0 ?
-                                           curr_node.grad[i] :
-                                           0;
-                    }
+                                             curr_node.grads,
+                                             p1.nrows,
+                                             p1.ncols,
+                                             true,
+                                             p1.values,
+                                             ctx.scratch);
+                    ADDLI__matadd(p2.nrows,
+                                  p2.ncols,
+                                  p2.grads,
+                                  ctx.scratch,
+                                  p2.grads);
                 }
             } break;
             case ADDLI_OP_MSE: {
-                float n = parent1.nrows * parent1.ncols;
-                if (parent1.requires_grad) {
-                    for (uint64_t row = 0; row < parent1.nrows; row++) {
-                        for (uint64_t col = 0; col < parent1.ncols; col++) {
-                            uint64_t i = row * parent1.nrows + col;
-                            parent1.grad[i] += (2.0 / n) *
-                                               (parent1.value[i] - parent2.value[i]);
-                        }
+                float n = (float) p1.nrows * (float) p1.ncols;
+                if (p1.requires_grad) {
+                    for (uint64_t j = 0; j < p1.nrows * p1.ncols; j++) {
+                        p1.grads[j] += (2.0 / n) * (p1.values[j] - p2.values[j]);
                     }
                 }
-                if (parent2.requires_grad) {
-                    for (uint64_t row = 0; row < parent1.nrows; row++) {
-                        for (uint64_t col = 0; col < parent1.ncols; col++) {
-                            uint64_t i = row * parent1.nrows + col;
-                            parent2.grad[i] += (2.0 / n) *
-                                               (parent2.value[i] - parent1.value[i]);
-                        }
+                if (p2.requires_grad) {
+                    for (uint64_t j = 0; j < p2.nrows * p2.ncols; j++) {
+                        p2.grads[j] += (2.0 / n) * (p2.values[j] - p1.values[j]);
                     }
                 }
             } break;
-
-            case ADDLI_OP_NONE: break;
             default:
-                ADDLI_PANIC("Unknown / unimplemented op backward. Hit default case")
+                ADDLI_PANIC("Unknown operation.");
         }
     }
 }
 
-void ADDLI__matadd(uint64_t num_rows,
-                   uint64_t num_cols,
-                   float *A,
-                   float *B,
-                   float *result) {
-    for (uint64_t row = 0; row < num_rows; row++) {
-        for (uint64_t col = 0; col < num_cols; col++) {
-            uint64_t index = row * num_cols + col;
-            result[index] = A[index] + B[index];
-        }
+void ADDLI__matadd(ADDLI_UInt num_rows,
+                   ADDLI_UInt num_cols,
+                   ADDLI_FLOAT_T *A,
+                   ADDLI_FLOAT_T *B,
+                   ADDLI_FLOAT_T *result) {
+    for (uint64_t i = 0; i < num_rows * num_cols; i++) {
+            result[i] = A[i] + B[i];
     }
 }
 
-void ADDLI__matrix_add(ADDLI_Node a, ADDLI_Node b, ADDLI_Node result) {
-    for (uint64_t row = 0; row < a.nrows; row++) {
-        for (uint64_t col = 0; col < a.ncols; col++) {
-            result.value[row * result.ncols + col] =
-                (float) a.value[row * a.ncols + col] +
-                (float) b.value[row * a.ncols + col];
-        }
-    }
-}
-
-void ADDLI__matmul(uint64_t num_rows_A,
-                   uint64_t num_cols_A,
-                   float *A,
-                   uint64_t num_rows_B,
-                   uint64_t num_cols_B,
-                   float *B,
-                   float *result) {
+void ADDLI__matmul(ADDLI_UInt num_rows_A,
+                   ADDLI_UInt num_cols_A,
+                   ADDLI_FLOAT_T *A,
+                   ADDLI_UInt num_rows_B,
+                   ADDLI_UInt num_cols_B,
+                   ADDLI_FLOAT_T *B,
+                   ADDLI_FLOAT_T *result) {
     for (uint64_t i = 0; i < num_rows_A * num_cols_B; i++) {
         result[i] = 0.0f;
     }
@@ -699,15 +651,15 @@ void ADDLI__matmul(uint64_t num_rows_A,
     }
 }
 
-void ADDLI__matmul_transposed(uint64_t num_rows_A,
-                              uint64_t num_cols_A,
+void ADDLI__matmul_transposed(ADDLI_UInt num_rows_A,
+                              ADDLI_UInt num_cols_A,
                               bool A_t,
-                              float *A,
-                              uint64_t num_rows_B,
-                              uint64_t num_cols_B,
+                              ADDLI_FLOAT_T *A,
+                              ADDLI_UInt num_rows_B,
+                              ADDLI_UInt num_cols_B,
                               bool B_t,
-                              float *B,
-                              float *result) {
+                              ADDLI_FLOAT_T *B,
+                              ADDLI_FLOAT_T *result) {
     if (!A_t && !B_t) {
         ADDLI__matmul(num_rows_A, num_cols_A, A, num_rows_B, num_cols_B, B, result);
         return;
@@ -755,13 +707,17 @@ void ADDLI__matmul_transposed(uint64_t num_rows_A,
     }
 }
 
-void ADDLI__relu(uint64_t num_rows, uint64_t num_cols, float *A, float *result) {
+void ADDLI__relu(ADDLI_UInt num_rows, ADDLI_UInt num_cols, ADDLI_FLOAT_T *A, ADDLI_FLOAT_T *result) {
     for (uint64_t i = 0; i < num_rows * num_cols; i++) {
         result[i] = A[i] > 0 ? A[i] : 0.0f;
     }
 }
 
-void ADDLI__mse(uint64_t num_rows, uint64_t num_cols, float *A, float *B, float *result) {
+void ADDLI__mse(ADDLI_UInt num_rows,
+                ADDLI_UInt num_cols,
+                ADDLI_FLOAT_T *A,
+                ADDLI_FLOAT_T *B,
+                ADDLI_FLOAT_T *result) {
     result[0] = 0.0f;
     for (uint64_t batch = 0; batch < num_rows; batch++) {
         for (uint64_t i = 0; i < num_cols; i++) {
@@ -772,7 +728,6 @@ void ADDLI__mse(uint64_t num_rows, uint64_t num_cols, float *A, float *B, float 
     }
     result[0] /= (float) (num_rows * num_cols);
 }
-#endif
 
 #endif
 
