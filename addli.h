@@ -219,6 +219,22 @@ void ADDLI__mse(ADDLI_UInt    num_rows,
                 ADDLI_FLOAT_T *A,
                 ADDLI_FLOAT_T *B,
                 ADDLI_FLOAT_T *result);
+
+typedef struct {
+    ADDLI_Context ctx;
+    ADDLI_Index   in_node;
+    ADDLI_Index   out_node;
+    ADDLI_Index   loss_data_node;
+    ADDLI_Index   loss_out_node;
+} ADDLI_FCN;
+
+ADDLI_FCN ADDLI_FCN_create(ADDLI_UInt num_layers, ADDLI_UInt *layer_sizes);
+void ADDLI_FCN_set_loss_fn(ADDLI_FCN *fcn, ADDLI_Op loss_op);
+void ADDLI_FCN_alloc_layers(ADDLI_FCN *fcn, ADDLI_UInt batch_size);
+void ADDLI_FCN_compute_forward(ADDLI_FCN *fcn, ADDLI_FLOAT_T *input_data);
+void ADDLI_FCN_compute_loss(ADDLI_FCN *fcn, ADDLI_FLOAT_T *target_data);
+void ADDLI_FCN_update_weights(ADDLI_FCN *fcn, ADDLI_FLOAT_T learning_rate);
+
 #endif
 
 
