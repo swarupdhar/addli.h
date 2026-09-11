@@ -62,29 +62,28 @@ int main(int argc, char **argv) {
     }
     printf("\n");
 
-    ADDLI_Index topo_order[ctx.pos];
-    ADDLI_UInt n = ADDLI_topo_sort(ctx, ctx.pos - 1, topo_order);
+    ADDLI_topo_sort(&ctx, 0);
 
-    for (ADDLI_UInt i = 0; i < n; i++) {
-        ADDLI_Node node = ctx.graph[topo_order[i]];
+    for (ADDLI_UInt i = 1; i < ctx.topo_order[0]; i++) {
+        ADDLI_Node node = ctx.graph[ctx.topo_order[i]];
 
         printf(" [%d]%s(%d, %d) ",
-               topo_order[i],
+               ctx.topo_order[i],
                ADDLI_OP_TO_STR[node.op],
                node.parents[0],
                node.parents[1]);
-        if (i != n - 1) {
+        if (i != ctx.topo_order[0] - 1) {
             printf("<--");
         }
     }
     printf("\n");
 
 
-    ADDLI_Context__init_value_and_grads(&ctx, n, topo_order);
+    ADDLI_Context__init_value_and_grads(&ctx);
 
-    for (ADDLI_UInt i = 0; i < n; i++) {
-        ADDLI_Node node = ctx.graph[topo_order[i]];
-        printf("--[%d] Values @ %p Grads @ %p\n", topo_order[i], node.values, node.grads);
+    for (ADDLI_UInt i = 1; i < ctx.topo_order[0]; i++) {
+        ADDLI_Node node = ctx.graph[ctx.topo_order[i]];
+        printf("--[%d] Values @ %p Grads @ %p\n", ctx.topo_order[i], node.values, node.grads);
     }
 
     ADDLI_FLOAT_T x_data[] = { 1.0f, 1.0f, 1.0f };
@@ -101,7 +100,7 @@ int main(int argc, char **argv) {
     ADDLI_Context__set_value(ctx, b, b_data);
     ADDLI_Context__set_value(ctx, w, w_data);
 
-    ADDLI_compute_forward(ctx, n, topo_order);
+    ADDLI_compute_forward(ctx);
 
     mat_print(ctx.graph[x]);
     mat_print(ctx.graph[w]);
@@ -110,10 +109,10 @@ int main(int argc, char **argv) {
     mat_print(ctx.graph[out]);
 
     ADDLI_zero_grad(ctx);
-    ADDLI_compute_backward(ctx, n, topo_order);
+    ADDLI_compute_backward(ctx);
 
-    for (ADDLI_UInt i = 0; i < n; i++) {
-        grad_print(ctx.graph[topo_order[i]]);
+    for (ADDLI_UInt i = 1; i < ctx.topo_order[0]; i++) {
+        grad_print(ctx.graph[ctx.topo_order[i]]);
     }
 
 

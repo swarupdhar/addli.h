@@ -79,6 +79,7 @@ typedef struct {
     ADDLI_Node    *graph;
     ADDLI_FLOAT_T *data;
     ADDLI_FLOAT_T *scratch;
+    ADDLI_Index   *topo_order;
 } ADDLI_Context;
 
 /**
@@ -131,25 +132,22 @@ ADDLI_Index ADDLI_Context__push_mse(ADDLI_Context *ctx,
 
 /**
  * Performs a depth first search starting from index to do topological sort of
- * the compute graph. Function assumes `result` array is big enough to hold all
- * the indicies of the nodes in the compute graph.
- *
- * Returns number of elements written to result buffer.
+ * the compute graph. If 0 is paased as the index then automatically sorts
+ * starting from `ctx->pos - 1`, i.e. last node added to the graph. Stores the
+ * results in `ctx->topo_order` and the first item, `ctx->topo_order[0]`,
+ * stores the number of items in `ctx->topo_order` including the zeroth
+ * element.
  */
-ADDLI_UInt ADDLI_topo_sort(ADDLI_Context ctx,
-                           ADDLI_Index   index,
-                           ADDLI_Index   *result);
+void ADDLI_topo_sort(ADDLI_Context *ctx,
+                     ADDLI_Index   index);
 
 /**
  * Allocates memory for all the compute nodes' value and grad matricies and
  * assigns each nodes' value and grad matrix pointers. Does not allocate grad
  * matrix memory of nodes that do not require grad. Allocates and assigns
- * memory in the provided order of nodes - ideally one returned by
- * `ADDLI_topo_sort`.
+ * memory in the order specified in `ctx->topo_order`.
  */
-void ADDLI_Context__init_value_and_grads(ADDLI_Context *ctx,
-                                         ADDLI_UInt    n,
-                                         ADDLI_Index   *order);
+void ADDLI_Context__init_value_and_grads(ADDLI_Context *ctx);
 
 /**
  * Allocate a scratch buffer big enough to hold the max sized matrix. Used
@@ -169,9 +167,7 @@ void ADDLI_Context__set_value(ADDLI_Context ctx,
 /**
  * Run the computation.
  */
-void ADDLI_compute_forward(ADDLI_Context ctx,
-                           ADDLI_UInt    n,
-                           ADDLI_Index   *order);
+void ADDLI_compute_forward(ADDLI_Context ctx);
 
 /**
  * Zero out all of the gradients.
@@ -181,9 +177,7 @@ void ADDLI_zero_grad(ADDLI_Context ctx);
 /**
  * Run the backward gradients of the computation.
  */
-void ADDLI_compute_backward(ADDLI_Context ctx,
-                            ADDLI_UInt    n,
-                            ADDLI_Index   *order);
+void ADDLI_compute_backward(ADDLI_Context ctx);
 
 void ADDLI__matadd(ADDLI_UInt    num_rows,
                    ADDLI_UInt    num_cols,
@@ -383,21 +377,28 @@ ADDLI_Index ADDLI_Context__push_mse(ADDLI_Context *ctx, ADDLI_Index a, ADDLI_Ind
     });
 }
 
-ADDLI_UInt ADDLI_topo_sort(ADDLI_Context ctx, ADDLI_Index index, ADDLI_Index *result) {
+void ADDLI_topo_sort(ADDLI_Context *ctx, ADDLI_Index index) {
     ADDLI_DEBUG_EXPR(
-        if (index >= ctx.pos)
+        if (index >= ctx->pos)
             ADDLI_PANIC("Out of bounds index.");
     );
 
-    bool *visited = ADDLI_CALLOC(ctx.pos, sizeof(bool));
-    for (ADDLI_UInt i = 0; i < ctx.pos; i++) {
+    if (index == 0) {
+        index = ctx->pos - 1;
+    }
+
+    ctx->topo_order = ADDLI_REALLOC(ctx->topo_order, ctx->pos * sizeof(ADDLI_Index));
+    if (!ctx->topo_order) ADDLI_PANIC("Couldn't allocate memory for topological sort.");
+
+    bool *visited = ADDLI_CALLOC(ctx->pos, sizeof(bool));
+    for (ADDLI_UInt i = 0; i < ctx->pos; i++) {
         visited[i] = false;
     }
 
-    ADDLI_Index *stack = ADDLI_CALLOC(ctx.pos, sizeof(ADDLI_Index));
+    ADDLI_Index *stack = ADDLI_CALLOC(ctx->pos, sizeof(ADDLI_Index));
     ADDLI_UInt stack_count = 0;
 
-    ADDLI_UInt result_idx = 0;
+    ADDLI_UInt result_idx = 1;
 
     ADDLI_Node curr;
 
@@ -407,10 +408,10 @@ ADDLI_UInt ADDLI_topo_sort(ADDLI_Context ctx, ADDLI_Index index, ADDLI_Index *re
         index = stack[stack_count];
         if (visited[index]) continue;
 
-        result[result_idx++] = index;
+        ctx->topo_order[result_idx++] = index;
         visited[index] = true;
 
-        curr = ctx.graph[index];
+        curr = ctx->graph[index];
 
         if (curr.parents[0] != 0 && !visited[curr.parents[0]]) {
             stack[stack_count++] = curr.parents[0];
@@ -423,14 +424,19 @@ ADDLI_UInt ADDLI_topo_sort(ADDLI_Context ctx, ADDLI_Index index, ADDLI_Index *re
     ADDLI_FREE(stack);
     ADDLI_FREE(visited);
 
-    return result_idx;
+    ctx->topo_order[0] = result_idx;
 }
 
-void ADDLI_Context__init_value_and_grads(ADDLI_Context *ctx, ADDLI_UInt n, ADDLI_Index *order) {
+void ADDLI_Context__init_value_and_grads(ADDLI_Context *ctx) {
+    if (!ctx->topo_order) {
+        ADDLI_topo_sort(ctx, 0);
+    }
+
+    ADDLI_UInt n = ctx->topo_order[0];
     uint64_t total = 0;
 
-    for (ADDLI_UInt i = 0; i < n; i++) {
-        ADDLI_Index idx = order[i];
+    for (ADDLI_UInt i = 1; i < n; i++) {
+        ADDLI_Index idx = ctx->topo_order[i];
         uint64_t mat_size = ctx->graph[idx].nrows * ctx->graph[idx].ncols;
 
         if (!mat_size) continue;
@@ -449,8 +455,8 @@ void ADDLI_Context__init_value_and_grads(ADDLI_Context *ctx, ADDLI_UInt n, ADDLI
 
     float *pos = ctx->data;
 
-    for (ADDLI_UInt i = 0; i < n; i++) {
-        ADDLI_Index idx = order[i];
+    for (ADDLI_UInt i = 1; i < n; i++) {
+        ADDLI_Index idx = ctx->topo_order[i];
         uint64_t mat_size = ctx->graph[idx].nrows * ctx->graph[idx].ncols;
 
         if (!mat_size) continue;
@@ -482,11 +488,19 @@ void ADDLI_Context__set_value(ADDLI_Context ctx, ADDLI_Index n, ADDLI_FLOAT_T *d
     }
 }
 
-void ADDLI_compute_forward(ADDLI_Context ctx, ADDLI_UInt n, ADDLI_Index *order) {
-    for (ADDLI_UInt i = 0; i < n; i++) {
+void ADDLI_compute_forward(ADDLI_Context ctx) {
+    ADDLI_DEBUG_EXPR(
+        if (!ctx.topo_order) {
+            ADDLI_PANIC("Context must have topo_order set before calling compute forward.");
+        }
+    );
+
+    ADDLI_UInt n = ctx.topo_order[0];
+
+    for (ADDLI_UInt i = 1; i < n; i++) {
         ADDLI_UInt reversed = n - i - 1;
 
-        ADDLI_Node curr_node = ctx.graph[order[reversed]];
+        ADDLI_Node curr_node = ctx.graph[ctx.topo_order[reversed]];
         ADDLI_Node p1 = ctx.graph[curr_node.parents[0]];
         ADDLI_Node p2 = ctx.graph[curr_node.parents[1]];
 
@@ -536,19 +550,23 @@ void ADDLI_zero_grad(ADDLI_Context ctx) {
     }
 }
 
-void ADDLI_compute_backward(ADDLI_Context ctx, ADDLI_UInt n, ADDLI_Index *order) {
+void ADDLI_compute_backward(ADDLI_Context ctx) {
     ADDLI_DEBUG_EXPR(
+        if (!ctx.topo_order)
+            ADDLI_PANIC("Context must have topo_order set before calling compute forward.");
         if (!ctx.scratch)
             ADDLI_PANIC("Need scratch memory initialized to hold intermediate calculations.");
-        ADDLI_Node node = ctx.graph[order[0]];
+        ADDLI_Node node = ctx.graph[ctx.topo_order[1]];
         if (node.nrows != 1 || node.ncols != 1)
             ADDLI_PANIC("Final node / loss must be a scalar quantity.");
     );
 
-    ctx.graph[order[0]].grads[0] = 1.0f;
+    ADDLI_UInt n = ctx.topo_order[0];
 
-    for (ADDLI_UInt i = 0; i < n; i++) {
-        ADDLI_Node curr_node = ctx.graph[order[i]];
+    ctx.graph[ctx.topo_order[1]].grads[0] = 1.0f;
+
+    for (ADDLI_UInt i = 1; i < n; i++) {
+        ADDLI_Node curr_node = ctx.graph[ctx.topo_order[i]];
         if (!curr_node.requires_grad) continue;
 
         ADDLI_Node p1 = ctx.graph[curr_node.parents[0]];
