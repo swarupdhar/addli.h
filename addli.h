@@ -222,12 +222,23 @@ typedef struct {
     ADDLI_Index   loss_out_node;
 } ADDLI_FCN;
 
-ADDLI_FCN ADDLI_FCN_create(ADDLI_UInt num_layers, ADDLI_UInt *layer_sizes);
-void ADDLI_FCN_set_loss_fn(ADDLI_FCN *fcn, ADDLI_Op loss_op);
-void ADDLI_FCN_alloc_layers(ADDLI_FCN *fcn, ADDLI_UInt batch_size);
-void ADDLI_FCN_compute_forward(ADDLI_FCN *fcn, ADDLI_FLOAT_T *input_data);
-void ADDLI_FCN_compute_loss(ADDLI_FCN *fcn, ADDLI_FLOAT_T *target_data);
-void ADDLI_FCN_update_weights(ADDLI_FCN *fcn, ADDLI_FLOAT_T learning_rate);
+ADDLI_FCN ADDLI_FCN_create(ADDLI_UInt num_layers,
+                           ADDLI_UInt *layer_sizes);
+
+void ADDLI_FCN_set_loss_fn(ADDLI_FCN *fcn,
+                           ADDLI_Op  loss_op);
+
+void ADDLI_FCN_alloc_layers(ADDLI_FCN  *fcn,
+                            ADDLI_UInt batch_size);
+
+void ADDLI_FCN_compute_forward(ADDLI_FCN     *fcn,
+                               ADDLI_FLOAT_T *input_data);
+
+void ADDLI_FCN_compute_loss(ADDLI_FCN     *fcn,
+                            ADDLI_FLOAT_T *target_data);
+
+void ADDLI_FCN_update_weights(ADDLI_FCN     *fcn,
+                              ADDLI_FLOAT_T learning_rate);
 
 #endif
 
@@ -761,6 +772,39 @@ void ADDLI__mse(ADDLI_UInt num_rows,
         }
     }
     result[0] /= (float) (num_rows * num_cols);
+}
+
+ADDLI_FCN ADDLI_FCN_create(ADDLI_UInt num_layers, ADDLI_UInt *layer_sizes) {
+    ADDLI_FCN fcn = (ADDLI_FCN) { 0 };
+
+    ADDLI_Index x = ADDLI_Context__push_none(&fcn.ctx, 1, layer_sizes[0], false);
+
+    fcn.in_node = x;
+
+    for (ADDLI_UInt i = 1; i < num_layers; i++) {
+        ADDLI_Index w = ADDLI_Context__push_none(&fcn.ctx,
+                                                 layer_sizes[i - 1],
+                                                 layer_sizes[i],
+                                                 true);
+        ADDLI_Index b = ADDLI_Context__push_none(&fcn.ctx,
+                                                 1,
+                                                 layer_sizes[i],
+                                                 true);
+        ADDLI_Index mul = ADDLI_Context__push_mul(&fcn.ctx,
+                                                  x,
+                                                  w);
+        ADDLI_Index add = ADDLI_Context__push_add(&fcn.ctx, mul, b);
+
+        if (i == num_layers - 1) {
+            x = add;
+        }
+        else {
+            x = ADDLI_Context__push_relu(&fcn.ctx, add);
+        }
+    }
+    fcn.out_node = x;
+
+    return fcn;
 }
 
 #endif

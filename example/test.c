@@ -115,6 +115,17 @@ int main(int argc, char **argv) {
         grad_print(ctx.graph[ctx.topo_order[i]]);
     }
 
+    ADDLI_UInt layer_sizes[] = { 3, 3, 3 };
+
+    ADDLI_FCN fcn = ADDLI_FCN_create(3, layer_sizes);
+
+    ADDLI_topo_sort(&fcn.ctx, 0);
+
+    for (ADDLI_UInt i = 1; i < fcn.ctx.topo_order[0]; i++) {
+        ADDLI_Node node = fcn.ctx.graph[fcn.ctx.topo_order[i]];
+        printf("--[%d] Values @ %p Grads @ %p\n", fcn.ctx.topo_order[i], node.values, node.grads);
+    }
+
 
     return 0;
 }
