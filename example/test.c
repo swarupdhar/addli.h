@@ -117,15 +117,15 @@ int main(int argc, char **argv) {
 
     ADDLI_UInt layer_sizes[] = { 3, 3, 3 };
 
-    ADDLI_FCN fcn = ADDLI_FCN_create(3, layer_sizes);
+    ADDLI_FCN fcn = ADDLI_FCN_define(3, layer_sizes);
 
-    ADDLI_topo_sort(&fcn.ctx, 0);
+    ADDLI_FCN_set_loss_op(&fcn, ADDLI_OP_MSE);
+    ADDLI_FCN_alloc_layers(&fcn, 3);
 
     for (ADDLI_UInt i = 1; i < fcn.ctx.topo_order[0]; i++) {
         ADDLI_Node node = fcn.ctx.graph[fcn.ctx.topo_order[i]];
         printf("--[%d] Values @ %p Grads @ %p\n", fcn.ctx.topo_order[i], node.values, node.grads);
     }
-
 
     return 0;
 }

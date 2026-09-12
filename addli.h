@@ -45,20 +45,22 @@ typedef uint32_t ADDLI_UInt;
 #   define ADDLI_FLOAT_T float
 #endif
 
+#define ADDLI_OP_LIST(DO) \
+    DO(ADDLI_OP_NONE) \
+    DO(ADDLI_OP_ADD) \
+    DO(ADDLI_OP_MUL) \
+    DO(ADDLI_OP_RELU) \
+    DO(ADDLI_OP__LOSS_FN_START) \
+    DO(ADDLI_OP_MSE)
+
+#define ADDLI_DEFINE_ENUM(op_name) op_name,
 typedef enum {
-    ADDLI_OP_NONE,
-    ADDLI_OP_ADD,
-    ADDLI_OP_MUL,
-    ADDLI_OP_RELU,
-    ADDLI_OP_MSE,
+    ADDLI_OP_LIST(ADDLI_DEFINE_ENUM)
 } ADDLI_Op;
 
+#define ADDLI_STRINGIFY_ENUM(op_name) ADDLI_STR(op_name),
 static const char *ADDLI_OP_TO_STR[] = {
-    "OP_NONE",
-    "OP_ADD",
-    "OP_MUL",
-    "OP_RELU",
-    "OP_MSE",
+    ADDLI_OP_LIST(ADDLI_STRINGIFY_ENUM)
 };
 
 typedef struct {
@@ -214,6 +216,12 @@ void ADDLI__mse(ADDLI_UInt    num_rows,
                 ADDLI_FLOAT_T *B,
                 ADDLI_FLOAT_T *result);
 
+// TODO: Add way to extend op list, their implementation and grad calculations
+//       dynamically during run time. Something like having a static table of
+//       function pointers and a macro to register new operation and their
+//       gradients that we can call dynamically during forwrard and backward
+//       passes
+
 typedef struct {
     ADDLI_Context ctx;
     ADDLI_Index   in_node;
@@ -222,10 +230,10 @@ typedef struct {
     ADDLI_Index   loss_out_node;
 } ADDLI_FCN;
 
-ADDLI_FCN ADDLI_FCN_create(ADDLI_UInt num_layers,
+ADDLI_FCN ADDLI_FCN_define(ADDLI_UInt num_layers,
                            ADDLI_UInt *layer_sizes);
 
-void ADDLI_FCN_set_loss_fn(ADDLI_FCN *fcn,
+void ADDLI_FCN_set_loss_op(ADDLI_FCN *fcn,
                            ADDLI_Op  loss_op);
 
 void ADDLI_FCN_alloc_layers(ADDLI_FCN  *fcn,
@@ -774,7 +782,7 @@ void ADDLI__mse(ADDLI_UInt num_rows,
     result[0] /= (float) (num_rows * num_cols);
 }
 
-ADDLI_FCN ADDLI_FCN_create(ADDLI_UInt num_layers, ADDLI_UInt *layer_sizes) {
+ADDLI_FCN ADDLI_FCN_define(ADDLI_UInt num_layers, ADDLI_UInt *layer_sizes) {
     ADDLI_FCN fcn = (ADDLI_FCN) { 0 };
 
     ADDLI_Index x = ADDLI_Context__push_none(&fcn.ctx, 1, layer_sizes[0], false);
@@ -805,6 +813,34 @@ ADDLI_FCN ADDLI_FCN_create(ADDLI_UInt num_layers, ADDLI_UInt *layer_sizes) {
     fcn.out_node = x;
 
     return fcn;
+}
+
+void ADDLI_FCN_set_loss_op(ADDLI_FCN *fcn, ADDLI_Op loss_op) {
+    ADDLI_DEBUG_EXPR(
+        if (loss_op <= ADDLI_OP__LOSS_FN_START) ADDLI_PANIC("That's not a valid loss enum option.");
+    );
+
+    fcn->loss_data_node = ADDLI_Context__push_none(&fcn->ctx,
+                                                   fcn->ctx.graph[fcn->out_node].nrows,
+                                                   fcn->ctx.graph[fcn->out_node].ncols,
+                                                   false);
+
+    ADDLI_Node loss_node = (ADDLI_Node) {
+        .parents = { fcn->out_node, fcn->loss_data_node },
+        .nrows = 1,
+        .ncols = 1,
+        .values = NULL,
+        .grads = NULL,
+        .requires_grad = true,
+        .op = loss_op
+    };
+
+    fcn->loss_out_node = ADDLI_Context__push(&fcn->ctx, loss_node);
+}
+
+void ADDLI_FCN_alloc_layers(ADDLI_FCN *fcn, ADDLI_UInt batch_size) {
+    ADDLI_topo_sort(&fcn->ctx, 0);
+    ADDLI_PANIC("Not implemented");
 }
 
 #endif
