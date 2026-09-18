@@ -45,6 +45,8 @@ typedef uint32_t ADDLI_UInt;
 #   define ADDLI_FLOAT_T float
 #endif
 
+typedef ADDLI_FLOAT_T ADDLI_Float;
+
 #define ADDLI_OP_LIST(DO) \
     DO(ADDLI_OP_NONE) \
     DO(ADDLI_OP_ADD) \
@@ -64,24 +66,24 @@ static const char *ADDLI_OP_TO_STR[] = {
 };
 
 typedef struct {
-    ADDLI_Index   parents[2];
-    ADDLI_UInt    nrows;
-    ADDLI_UInt    ncols;
-    ADDLI_FLOAT_T *values;
-    ADDLI_FLOAT_T *grads;
-    bool          requires_grad;
-    ADDLI_Op      op;
+    ADDLI_Index parents[2];
+    ADDLI_UInt  nrows;
+    ADDLI_UInt  ncols;
+    ADDLI_Float *values;
+    ADDLI_Float *grads;
+    bool        requires_grad;
+    ADDLI_Op    op;
 } ADDLI_Node;
 
 #define ADDLI_COMPUTE_GRAPH_INIT_CAP 64
 
 typedef struct {
-    ADDLI_UInt    capacity;
-    ADDLI_Index   pos;
-    ADDLI_Node    *graph;
-    ADDLI_FLOAT_T *data;
-    ADDLI_FLOAT_T *scratch;
-    ADDLI_Index   *topo_order;
+    ADDLI_UInt  capacity;
+    ADDLI_Index pos;
+    ADDLI_Node  *graph;
+    ADDLI_Float *data;
+    ADDLI_Float *scratch;
+    ADDLI_Index *topo_order;
 } ADDLI_Context;
 
 /**
@@ -164,7 +166,7 @@ void ADDLI_Context__init_scratch_buffer(ADDLI_Context *ctx);
  */
 void ADDLI_Context__set_value(ADDLI_Context ctx,
                               ADDLI_Index   i,
-                              ADDLI_FLOAT_T *data);
+                              ADDLI_Float   *data);
 
 /**
  * Run the computation.
@@ -181,40 +183,40 @@ void ADDLI_zero_grad(ADDLI_Context ctx);
  */
 void ADDLI_compute_backward(ADDLI_Context ctx);
 
-void ADDLI__matadd(ADDLI_UInt    num_rows,
-                   ADDLI_UInt    num_cols,
-                   ADDLI_FLOAT_T *A,
-                   ADDLI_FLOAT_T *B,
-                   ADDLI_FLOAT_T *result);
+void ADDLI__matadd(ADDLI_UInt  num_rows,
+                   ADDLI_UInt  num_cols,
+                   ADDLI_Float *A,
+                   ADDLI_Float *B,
+                   ADDLI_Float *result);
 
-void ADDLI__matmul(ADDLI_UInt    num_rows_A,
-                   ADDLI_UInt    num_cols_A,
-                   ADDLI_FLOAT_T *A,
-                   ADDLI_UInt    num_rows_B,
-                   ADDLI_UInt    num_cols_B,
-                   ADDLI_FLOAT_T *B,
-                   ADDLI_FLOAT_T *result);
+void ADDLI__matmul(ADDLI_UInt  num_rows_A,
+                   ADDLI_UInt  num_cols_A,
+                   ADDLI_Float *A,
+                   ADDLI_UInt  num_rows_B,
+                   ADDLI_UInt  num_cols_B,
+                   ADDLI_Float *B,
+                   ADDLI_Float *result);
 
-void ADDLI__matmul_transposed(ADDLI_UInt    num_rows_A,
-                              ADDLI_UInt    num_cols_A,
-                              bool          A_t,
-                              ADDLI_FLOAT_T *A,
-                              ADDLI_UInt    num_rows_B,
-                              ADDLI_UInt    num_cols_B,
-                              bool          B_t,
-                              ADDLI_FLOAT_T *B,
-                              ADDLI_FLOAT_T *result);
+void ADDLI__matmul_transposed(ADDLI_UInt  num_rows_A,
+                              ADDLI_UInt  num_cols_A,
+                              bool        A_t,
+                              ADDLI_Float *A,
+                              ADDLI_UInt  num_rows_B,
+                              ADDLI_UInt  num_cols_B,
+                              bool        B_t,
+                              ADDLI_Float *B,
+                              ADDLI_Float *result);
 
-void ADDLI__relu(ADDLI_UInt    num_rows,
-                 ADDLI_UInt    num_cols,
-                 ADDLI_FLOAT_T *A,
-                 ADDLI_FLOAT_T *result);
+void ADDLI__relu(ADDLI_UInt  num_rows,
+                 ADDLI_UInt  num_cols,
+                 ADDLI_Float *A,
+                 ADDLI_Float *result);
 
-void ADDLI__mse(ADDLI_UInt    num_rows,
-                ADDLI_UInt    num_cols,
-                ADDLI_FLOAT_T *A,
-                ADDLI_FLOAT_T *B,
-                ADDLI_FLOAT_T *result);
+void ADDLI__mse(ADDLI_UInt  num_rows,
+                ADDLI_UInt  num_cols,
+                ADDLI_Float *A,
+                ADDLI_Float *B,
+                ADDLI_Float *result);
 
 // TODO: Add way to extend op list, their implementation and grad calculations
 //       dynamically during run time. Something like having a static table of
@@ -239,14 +241,14 @@ void ADDLI_FCN_set_loss_op(ADDLI_FCN *fcn,
 void ADDLI_FCN_alloc_layers(ADDLI_FCN  *fcn,
                             ADDLI_UInt batch_size);
 
-void ADDLI_FCN_compute_forward(ADDLI_FCN     *fcn,
-                               ADDLI_FLOAT_T *input_data);
+void ADDLI_FCN_compute_forward(ADDLI_FCN   *fcn,
+                               ADDLI_Float *input_data);
 
-void ADDLI_FCN_compute_loss(ADDLI_FCN     *fcn,
-                            ADDLI_FLOAT_T *target_data);
+void ADDLI_FCN_compute_loss(ADDLI_FCN   *fcn,
+                            ADDLI_Float *target_data);
 
-void ADDLI_FCN_update_weights(ADDLI_FCN     *fcn,
-                              ADDLI_FLOAT_T learning_rate);
+void ADDLI_FCN_update_weights(ADDLI_FCN   *fcn,
+                              ADDLI_Float learning_rate);
 
 #endif
 
@@ -501,7 +503,7 @@ void ADDLI_Context__init_scratch_buffer(ADDLI_Context *ctx) {
     if (!ctx->scratch) ADDLI_PANIC("Could not allocate scratch buffer memory.");
 }
 
-void ADDLI_Context__set_value(ADDLI_Context ctx, ADDLI_Index n, ADDLI_FLOAT_T *data) {
+void ADDLI_Context__set_value(ADDLI_Context ctx, ADDLI_Index n, ADDLI_Float *data) {
     for (uint64_t i = 0; i < ctx.graph[n].nrows * ctx.graph[n].ncols; i++) {
         ctx.graph[n].values[i] = data[i];
     }
@@ -674,9 +676,9 @@ void ADDLI_compute_backward(ADDLI_Context ctx) {
 
 void ADDLI__matadd(ADDLI_UInt num_rows,
                    ADDLI_UInt num_cols,
-                   ADDLI_FLOAT_T *A,
-                   ADDLI_FLOAT_T *B,
-                   ADDLI_FLOAT_T *result) {
+                   ADDLI_Float *A,
+                   ADDLI_Float *B,
+                   ADDLI_Float *result) {
     for (uint64_t i = 0; i < num_rows * num_cols; i++) {
             result[i] = A[i] + B[i];
     }
@@ -684,11 +686,11 @@ void ADDLI__matadd(ADDLI_UInt num_rows,
 
 void ADDLI__matmul(ADDLI_UInt num_rows_A,
                    ADDLI_UInt num_cols_A,
-                   ADDLI_FLOAT_T *A,
+                   ADDLI_Float *A,
                    ADDLI_UInt num_rows_B,
                    ADDLI_UInt num_cols_B,
-                   ADDLI_FLOAT_T *B,
-                   ADDLI_FLOAT_T *result) {
+                   ADDLI_Float *B,
+                   ADDLI_Float *result) {
     for (uint64_t i = 0; i < num_rows_A * num_cols_B; i++) {
         result[i] = 0.0f;
     }
@@ -707,12 +709,12 @@ void ADDLI__matmul(ADDLI_UInt num_rows_A,
 void ADDLI__matmul_transposed(ADDLI_UInt num_rows_A,
                               ADDLI_UInt num_cols_A,
                               bool A_t,
-                              ADDLI_FLOAT_T *A,
+                              ADDLI_Float *A,
                               ADDLI_UInt num_rows_B,
                               ADDLI_UInt num_cols_B,
                               bool B_t,
-                              ADDLI_FLOAT_T *B,
-                              ADDLI_FLOAT_T *result) {
+                              ADDLI_Float *B,
+                              ADDLI_Float *result) {
     if (!A_t && !B_t) {
         ADDLI__matmul(num_rows_A, num_cols_A, A, num_rows_B, num_cols_B, B, result);
         return;
@@ -760,7 +762,7 @@ void ADDLI__matmul_transposed(ADDLI_UInt num_rows_A,
     }
 }
 
-void ADDLI__relu(ADDLI_UInt num_rows, ADDLI_UInt num_cols, ADDLI_FLOAT_T *A, ADDLI_FLOAT_T *result) {
+void ADDLI__relu(ADDLI_UInt num_rows, ADDLI_UInt num_cols, ADDLI_Float *A, ADDLI_Float *result) {
     for (uint64_t i = 0; i < num_rows * num_cols; i++) {
         result[i] = A[i] > 0 ? A[i] : 0.0f;
     }
@@ -768,9 +770,9 @@ void ADDLI__relu(ADDLI_UInt num_rows, ADDLI_UInt num_cols, ADDLI_FLOAT_T *A, ADD
 
 void ADDLI__mse(ADDLI_UInt num_rows,
                 ADDLI_UInt num_cols,
-                ADDLI_FLOAT_T *A,
-                ADDLI_FLOAT_T *B,
-                ADDLI_FLOAT_T *result) {
+                ADDLI_Float *A,
+                ADDLI_Float *B,
+                ADDLI_Float *result) {
     result[0] = 0.0f;
     for (uint64_t batch = 0; batch < num_rows; batch++) {
         for (uint64_t i = 0; i < num_cols; i++) {
