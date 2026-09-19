@@ -235,6 +235,12 @@ void ADDLI__mse(ADDLI_UInt  num_rows,
 //       function pointers and a macro to register new operation and their
 //       gradients that we can call dynamically during forwrard and backward
 //       passes
+// TODO: Make ADDLI_OP_ADD broadcast
+// TODO: Implement a way to dump the computation graph in a graphviz file
+// TODO: Crazy idea - have a way to JIT compile the computation graph both
+//       forward and backward parts, load that into mmapped page with execute
+//       permission and run that - basically remove the need to interprete the
+//       graph and check the op since we assume the graph will not change
 
 typedef struct {
     ADDLI_Context ctx;
@@ -245,13 +251,13 @@ typedef struct {
 } ADDLI_FCN;
 
 ADDLI_FCN ADDLI_FCN_define(ADDLI_UInt num_layers,
-                           ADDLI_UInt *layer_sizes);
+                           ADDLI_UInt *layer_sizes,
+                           ADDLI_UInt batch_size);
 
 void ADDLI_FCN_set_loss_op(ADDLI_FCN *fcn,
-                           ADDLI_Op  loss_op);
+                           ADDLI_Op loss_op);
 
-void ADDLI_FCN_alloc_layers(ADDLI_FCN  *fcn,
-                            ADDLI_UInt batch_size);
+void ADDLI_FCN_alloc_layers(ADDLI_FCN *fcn);
 
 void ADDLI_FCN_compute_forward(ADDLI_FCN   *fcn,
                                ADDLI_Float *input_data);
@@ -832,10 +838,10 @@ void ADDLI__mse(ADDLI_UInt num_rows,
     result[0] /= (float) (num_rows * num_cols);
 }
 
-ADDLI_FCN ADDLI_FCN_define(ADDLI_UInt num_layers, ADDLI_UInt *layer_sizes) {
+ADDLI_FCN ADDLI_FCN_define(ADDLI_UInt num_layers, ADDLI_UInt *layer_sizes, ADDLI_UInt batch_size) {
     ADDLI_FCN fcn = (ADDLI_FCN) { 0 };
 
-    ADDLI_Index x = ADDLI_Context__push_none(&fcn.ctx, 1, layer_sizes[0], false);
+    ADDLI_Index x = ADDLI_Context__push_none(&fcn.ctx, batch_size, layer_sizes[0], false);
 
     fcn.in_node = x;
 
@@ -851,7 +857,7 @@ ADDLI_FCN ADDLI_FCN_define(ADDLI_UInt num_layers, ADDLI_UInt *layer_sizes) {
         ADDLI_Index mul = ADDLI_Context__push_mul(&fcn.ctx,
                                                   x,
                                                   w);
-        ADDLI_Index add = ADDLI_Context__push_add(&fcn.ctx, mul, b);
+        ADDLI_Index add = ADDLI_Context__push_add_bc(&fcn.ctx, mul, b, true);
 
         if (i == num_layers - 1) {
             x = add;
@@ -888,7 +894,7 @@ void ADDLI_FCN_set_loss_op(ADDLI_FCN *fcn, ADDLI_Op loss_op) {
     fcn->loss_out_node = ADDLI_Context__push(&fcn->ctx, loss_node);
 }
 
-void ADDLI_FCN_alloc_layers(ADDLI_FCN *fcn, ADDLI_UInt batch_size) {
+void ADDLI_FCN_alloc_layers(ADDLI_FCN *fcn) {
     ADDLI_topo_sort(&fcn->ctx, 0);
     ADDLI_PANIC("Not implemented");
 }
