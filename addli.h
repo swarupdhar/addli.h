@@ -235,7 +235,6 @@ void ADDLI__mse(ADDLI_UInt  num_rows,
 //       function pointers and a macro to register new operation and their
 //       gradients that we can call dynamically during forwrard and backward
 //       passes
-// TODO: Make ADDLI_OP_ADD broadcast
 // TODO: Implement a way to dump the computation graph in a graphviz file
 // TODO: Crazy idea - have a way to JIT compile the computation graph both
 //       forward and backward parts, load that into mmapped page with execute
@@ -250,14 +249,25 @@ typedef struct {
     ADDLI_Index   loss_out_node;
 } ADDLI_FCN;
 
+/**
+ * Define the fully connected network architecture for the specified batch size.
+ */
 ADDLI_FCN ADDLI_FCN_define(ADDLI_UInt num_layers,
                            ADDLI_UInt *layer_sizes,
                            ADDLI_UInt batch_size);
 
+/**
+ * Set the loss operation for the fully connected network that will be used for
+ * training later.
+ */
 void ADDLI_FCN_set_loss_op(ADDLI_FCN *fcn,
                            ADDLI_Op loss_op);
 
-void ADDLI_FCN_alloc_layers(ADDLI_FCN *fcn);
+/**
+ * Allocates the context value, grads and scratch buffers. Initializes weights
+ * and biases with random uniform floats.
+ */
+void ADDLI_FCN_init_layers(ADDLI_FCN *fcn);
 
 void ADDLI_FCN_compute_forward(ADDLI_FCN   *fcn,
                                ADDLI_Float *input_data);
@@ -588,6 +598,12 @@ void ADDLI_compute_forward(ADDLI_Context ctx) {
                               p2.values,
                               curr_node.values);
                 break;
+            case ADDLI_OP_ADD_BC_ROW:
+                ADDLI_PANIC("Not implemented");
+                break;
+            case ADDLI_OP_ADD_BC_COL:
+                ADDLI_PANIC("Not implemented");
+                break;
             case ADDLI_OP_MUL:
                 ADDLI__matmul(p1.nrows,
                               p1.ncols,
@@ -666,6 +682,12 @@ void ADDLI_compute_backward(ADDLI_Context ctx) {
                                   p2.grads);
                 }
             } break;
+            case ADDLI_OP_ADD_BC_ROW:
+                ADDLI_PANIC("Not implemented");
+                break;
+            case ADDLI_OP_ADD_BC_COL:
+                ADDLI_PANIC("Not implemented");
+                break;
             case ADDLI_OP_RELU: {
                 if (p1.requires_grad) {
                     for (uint64_t j = 0; j < p1.nrows * p1.ncols; j++) {
@@ -895,7 +917,8 @@ void ADDLI_FCN_set_loss_op(ADDLI_FCN *fcn, ADDLI_Op loss_op) {
 }
 
 void ADDLI_FCN_alloc_layers(ADDLI_FCN *fcn) {
-    ADDLI_topo_sort(&fcn->ctx, 0);
+    ADDLI_Context__init_value_and_grads(&fcn->ctx);
+    ADDLI_Context__init_scratch_buffer(&fcn->ctx);
     ADDLI_PANIC("Not implemented");
 }
 
