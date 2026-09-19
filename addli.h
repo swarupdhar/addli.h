@@ -50,6 +50,8 @@ typedef ADDLI_FLOAT_T ADDLI_Float;
 #define ADDLI_OP_LIST(DO) \
     DO(ADDLI_OP_NONE) \
     DO(ADDLI_OP_ADD) \
+    DO(ADDLI_OP_ADD_BC_ROW) \
+    DO(ADDLI_OP_ADD_BC_COL) \
     DO(ADDLI_OP_MUL) \
     DO(ADDLI_OP_RELU) \
     DO(ADDLI_OP__LOSS_FN_START) \
@@ -113,6 +115,16 @@ ADDLI_Index ADDLI_Context__push_none(ADDLI_Context *ctx,
 ADDLI_Index ADDLI_Context__push_add(ADDLI_Context *ctx,
                                     ADDLI_Index   a,
                                     ADDLI_Index   b);
+
+/**
+ * Push a node of op type ADDLI_OP_ADD_BC_ROW or ADDLI_OP_ADD_BC_COL
+ * representing node(`a`) + node(`b`) with node(`b`) broadcasted row-wise if
+ * bc_row is true otherwise broadcasted col-wise.
+ */
+ADDLI_Index ADDLI_Context__push_add_bc(ADDLI_Context *ctx,
+                                       ADDLI_Index   a,
+                                       ADDLI_Index   b,
+                                       bool          bc_row);
 
 /**
  * Push a node of op type ADDLI_OP_MUL representing node(`a`) x node(`b`).
@@ -321,6 +333,42 @@ ADDLI_Index ADDLI_Context__push_add(ADDLI_Context *ctx, ADDLI_Index a, ADDLI_Ind
         .grads          = NULL,
         .requires_grad  = node_a.requires_grad | node_b.requires_grad,
         .op             = ADDLI_OP_ADD
+    });
+}
+
+ADDLI_Index ADDLI_Context__push_add_bc(ADDLI_Context *ctx,
+                                       ADDLI_Index a,
+                                       ADDLI_Index b,
+                                       bool bc_row) {
+    ADDLI_DEBUG_EXPR(
+        if (a >= ctx->pos || b >= ctx->pos) {
+            ADDLI_PANIC("Provided out of bounds index.");
+        }
+    );
+
+    ADDLI_Node node_a = ctx->graph[a];
+    ADDLI_Node node_b = ctx->graph[b];
+
+    ADDLI_DEBUG_EXPR(
+        if (bc_row && node_b.nrows != 1) {
+            ADDLI_PANIC("Operation set to broadcast row-wise but node(`b`) isn't 1-dim");
+        }
+        if (!bc_row && node_b.ncols != 1) {
+            ADDLI_PANIC("Operation set to broadcast col-wise but node(`b`) isn't 1-dim");
+        }
+    );
+
+    ADDLI_UInt nrows = node_a.nrows;
+    ADDLI_UInt ncols = node_a.ncols;
+
+    return ADDLI_Context__push(ctx, (ADDLI_Node) {
+        .parents        = { a, b },
+        .nrows          = nrows,
+        .ncols          = ncols,
+        .values         = NULL,
+        .grads          = NULL,
+        .requires_grad  = node_a.requires_grad | node_b.requires_grad,
+        .op             = bc_row? ADDLI_OP_ADD_BC_ROW : ADDLI_OP_ADD_BC_COL
     });
 }
 
