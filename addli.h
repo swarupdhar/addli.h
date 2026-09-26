@@ -269,11 +269,11 @@ void ADDLI_FCN_set_loss_op(ADDLI_FCN *fcn,
  */
 void ADDLI_FCN_init_layers(ADDLI_FCN *fcn);
 
+void ADDLI_FCN_set_target_data(ADDLI_FCN   *fcn,
+                               ADDLI_Float *target_data);
+
 void ADDLI_FCN_compute_forward(ADDLI_FCN   *fcn,
                                ADDLI_Float *input_data);
-
-void ADDLI_FCN_compute_loss(ADDLI_FCN   *fcn,
-                            ADDLI_Float *target_data);
 
 void ADDLI_FCN_update_weights(ADDLI_FCN   *fcn,
                               ADDLI_Float learning_rate);
@@ -599,10 +599,22 @@ void ADDLI_compute_forward(ADDLI_Context ctx) {
                               curr_node.values);
                 break;
             case ADDLI_OP_ADD_BC_ROW:
-                ADDLI_PANIC("Not implemented");
+                for (ADDLI_UInt row = 0; row < curr_node.nrows; row++) {
+                    for (ADDLI_UInt col = 0; col < curr_node.ncols; col++) {
+                        curr_node.values[row * curr_node.ncols + col] =
+                            p1.values[row * curr_node.ncols + col] +
+                            p2.values[col];
+                    }
+                }
                 break;
             case ADDLI_OP_ADD_BC_COL:
-                ADDLI_PANIC("Not implemented");
+                for (ADDLI_UInt row = 0; row < p1.nrows; row++) {
+                    for (ADDLI_UInt col = 0; col < p1.ncols; col++) {
+                        curr_node.values[row * curr_node.ncols + col] =
+                            p1.values[row * curr_node.ncols + col] +
+                            p2.values[row];
+                    }
+                }
                 break;
             case ADDLI_OP_MUL:
                 ADDLI__matmul(p1.nrows,
@@ -682,12 +694,41 @@ void ADDLI_compute_backward(ADDLI_Context ctx) {
                                   p2.grads);
                 }
             } break;
-            case ADDLI_OP_ADD_BC_ROW:
-                ADDLI_PANIC("Not implemented");
-                break;
-            case ADDLI_OP_ADD_BC_COL:
-                ADDLI_PANIC("Not implemented");
-                break;
+            case ADDLI_OP_ADD_BC_ROW: {
+                if (p1.requires_grad) {
+                    ADDLI__matadd(curr_node.nrows,
+                                  curr_node.ncols,
+                                  curr_node.grads,
+                                  p1.grads,
+                                  p1.grads);
+                }
+
+                if (p2.requires_grad) {
+                    for (ADDLI_UInt row = 0; row < curr_node.nrows; row++) {
+                        for (ADDLI_UInt col = 0; col < curr_node.ncols; col++) {
+                            p2.grads[col] += curr_node.grads[row * curr_node.ncols + col];
+                        }
+                    }
+                }
+            } break;
+            case ADDLI_OP_ADD_BC_COL: {
+                if (p1.requires_grad) {
+                    ADDLI__matadd(curr_node.nrows,
+                                  curr_node.ncols,
+                                  curr_node.grads,
+                                  p1.grads,
+                                  p1.grads);
+                }
+
+                if (p2.requires_grad) {
+                    for (ADDLI_UInt row = 0; row < curr_node.nrows; row++) {
+                        for (ADDLI_UInt col = 0; col < curr_node.ncols; col++) {
+                            p2.grads[row] += curr_node.grads[row * curr_node.ncols + col];
+                        }
+                    }
+                }
+
+            } break;
             case ADDLI_OP_RELU: {
                 if (p1.requires_grad) {
                     for (uint64_t j = 0; j < p1.nrows * p1.ncols; j++) {
@@ -916,9 +957,36 @@ void ADDLI_FCN_set_loss_op(ADDLI_FCN *fcn, ADDLI_Op loss_op) {
     fcn->loss_out_node = ADDLI_Context__push(&fcn->ctx, loss_node);
 }
 
-void ADDLI_FCN_alloc_layers(ADDLI_FCN *fcn) {
+void ADDLI_FCN_init_layers(ADDLI_FCN *fcn) {
     ADDLI_Context__init_value_and_grads(&fcn->ctx);
     ADDLI_Context__init_scratch_buffer(&fcn->ctx);
+
+    for (ADDLI_UInt i = 1; i < fcn->ctx.topo_order[0]; i++) {
+        if (fcn->ctx.topo_order[i] == fcn->in_node) continue;
+        if (fcn->ctx.topo_order[i] == fcn->loss_data_node) continue;
+
+        ADDLI_Node n = fcn->ctx.graph[fcn->ctx.topo_order[i]];
+
+        if (n.op == ADDLI_OP_NONE) {
+            for (uint64_t i = 0; i < n.nrows * n.ncols; i++) {
+                n.values[i] = ((float) rand() / (float) RAND_MAX) * 2.0 - 1.0;
+            }
+        }
+    }
+}
+
+void ADDLI_FCN_compute_forward(ADDLI_FCN *fcn, ADDLI_Float *input_data) {
+    ADDLI_Context__set_value(fcn->ctx, fcn->in_node, input_data);
+    ADDLI_compute_forward(fcn->ctx);
+}
+
+void ADDLI_FCN_set_target_data(ADDLI_FCN *fcn, ADDLI_Float *target_data) {
+    ADDLI_Context__set_value(fcn->ctx, fcn->loss_data_node, target_data);
+}
+
+void ADDLI_FCN_update_weights(ADDLI_FCN *fcn, ADDLI_Float learning_rate) {
+    ADDLI_zero_grad(fcn->ctx);
+    ADDLI_compute_backward(fcn->ctx);
     ADDLI_PANIC("Not implemented");
 }
 
