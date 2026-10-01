@@ -6,10 +6,15 @@
 #include <stdlib.h>
 #include <stdio.h>
 
-// TODO: Add more supported operations - ideally MSE loss doesn't have to be
-//       baked in and can just be built using the supported primitives
-// TODO: maybe add a Tensor / NDArray structure and implement all operations on
-//       that so we aren't just operating on raw float*
+// TODO: Add a NDArray structure and implement all operations on
+//       that so we aren't just operating on raw float*. Have the NDArray be a
+//       view into our big float* pool indexed by a number so we can realloc
+//       the float* pool and implement a LinearAllocator. Implement all NDArray
+//       operations including stuff like slicing, squeeze / unsqueeze,
+//       transpose, unary ops, and all other useful binary ops. Need to think
+//       about what to do with broadcasting - don't really want implicit
+//       broadcast so maybe track explicitly whether an op needs to be
+//       broadcasted or not via flags
 // TODO: Find a more elegant way of supporting dynamic batch sizes (might be
 //       resolved with Tensor / NDArray)
 // TODO: Add way to extend op list, their implementation and grad calculations
