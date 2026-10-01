@@ -6,6 +6,29 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+// TODO: Add more supported operations - ideally MSE loss doesn't have to be
+//       baked in and can just be built using the supported primitives
+// TODO: maybe add a Tensor / NDArray structure and implement all operations on
+//       that so we aren't just operating on raw float*
+// TODO: Find a more elegant way of supporting dynamic batch sizes (might be
+//       resolved with Tensor / NDArray)
+// TODO: Add way to extend op list, their implementation and grad calculations
+//       dynamically during run time. Something like having a static table of
+//       function pointers and a macro to register new operation and their
+//       gradients that we can call dynamically during forwrard and backward
+//       passes
+// TODO: Implement a way to dump the computation graph in a graphviz file
+// IDEA: Maybe even keep two separate compute graphs - one for the forward pass
+//       and the other for the backward pass. The backward graph can be built
+//       automatically alongside the forward graph and it can share the data
+//       from the forward pass for its computation. Don't know what this would
+//       get us ... maybe if we go the "JIT" route this can be useful. 
+// IDEA: Crazy idea - have a way to "JIT" compile the computation graph both
+//       forward and backward parts, load that into mmapped page with execute
+//       permission and run that - basically remove the need to interprete the
+//       graph and check the op since we assume the graph will not change. This
+//       is not really "JIT" but more like condensing the compute graph by
+//       removing the conditional checking of the operations
 
 #define ADDLI_XSTR(a) ADDLI_STR(a)
 #define ADDLI_STR(a) #a
@@ -229,17 +252,6 @@ void ADDLI__mse(ADDLI_UInt  num_rows,
                 ADDLI_Float *A,
                 ADDLI_Float *B,
                 ADDLI_Float *result);
-
-// TODO: Add way to extend op list, their implementation and grad calculations
-//       dynamically during run time. Something like having a static table of
-//       function pointers and a macro to register new operation and their
-//       gradients that we can call dynamically during forwrard and backward
-//       passes
-// TODO: Implement a way to dump the computation graph in a graphviz file
-// TODO: Crazy idea - have a way to JIT compile the computation graph both
-//       forward and backward parts, load that into mmapped page with execute
-//       permission and run that - basically remove the need to interprete the
-//       graph and check the op since we assume the graph will not change
 
 typedef struct {
     ADDLI_Context ctx;
