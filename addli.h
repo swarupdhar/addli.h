@@ -50,8 +50,6 @@ typedef struct {
     uint8_t        num_dims;
 } Addli_NDArray_Header;
 
-typedef uint16_t Addli_Node_Offset;
-
 #define ADDLI_NODE_TYPE_LIST(X)                                                \
     X(ADDLI_NODE_PARAMETER)                                                    \
     X(ADDLI_NODE__UNARY_OP_START)                                              \
@@ -69,7 +67,7 @@ typedef uint16_t Addli_Node_Offset;
 #define X(op) op,
 typedef enum {
     ADDLI_NODE_TYPE_LIST(X)
-} Addli_Node_Type;
+} Addli_Tensor_Type;
 #undef X
 
 #define X(op) #op,
@@ -78,22 +76,28 @@ static const char *ADDLI_NODE_TYPE_AS_STR[] = {
 };
 #undef X
 
+typedef uint16_t Addli_Tensor_Offset;
+
+// TODO: might not even have to store the value and graph indicies. Just assume
+//       the data will be layed out in memory in the topo_ordering of the nodes
+//       with the first dim_sizes[...] many belonging to the first param, so
+//       on...
 typedef struct {
     Addli_NDArray_Header dim_header;
     Addli_Offset         value;
     Addli_Offset         grad;
-    Addli_Node_Offset    parents[2];
-    Addli_Node_Type      type;
+    Addli_Tensor_Offset    parents[2];
+    Addli_Tensor_Type      type;
     bool                 requires_grad;
-} Addli_Node;
+} Addli_Tensor;
 
 #define ADDLI_NODE_ARRAY_INIT_CAP 128
 
 typedef struct {
-    Addli_Node        *items;
+    Addli_Tensor        *items;
     Addli_Offset      capacity;
-    Addli_Node_Offset pos;
-} Addli_Node_Array;
+    Addli_Tensor_Offset pos;
+} Addli_Tensor_Array;
 
 #ifndef ADDLI_FLOAT_TYPE
 #   define ADDLI_FLOAT_TYPE float
@@ -105,34 +109,70 @@ typedef struct {
     Addli_Float  *items;
     Addli_Offset pos;
     Addli_Offset capacity;
-} Addli_Float_Array;
+} Addli_Data_Array;
 
 typedef struct {
-    Addli_Node_Array  graph;
-    Addli_Float_Array param_data;
-    Addli_Float_Array op_data;
-    Addli_Node_Offset *topo_ordering;
+    Addli_Tensor_Array  graph;
+    Addli_Data_Array param_data;
+    Addli_Data_Array op_data;
+    Addli_Tensor_Offset *topo_ordering;
+    Addli_Tensor_Offset num_ordered;
 } Addli_Compute_Context;
 
-Addli_Node_Offset addli_push_node(Addli_Node_Array *arr, Addli_Node n);
-Addli_Node_Offset addli_topo_sort(Addli_Node_Array *arr,
-                                 Addli_Node_Offset index,
-                                 Addli_Node_Offset result[arr->pos]);
+#define ADDLI_GET_TENSOR(ctx, idx) (ctx).graph.items[(idx)]
 
-void addli_set_param_value(Addli_Node_Array arr, Addli_Node_Offset i, Addli_Float *data);
-void addli_compute_forward(Addli_Compute_Context ctx);
-void addli_compute_backward(Addli_Compute_Context ctx);
+Addli_Tensor_Offset addli_zeros(Addli_Compute_Context *ctx,
+                                              uint8_t num_dims,
+                                              Addli_Dim_Size dims[num_dims]);
+
+Addli_Tensor_Offset addli_ones(Addli_Compute_Context *ctx,
+                                             uint8_t num_dims,
+                                             Addli_Dim_Size dims[num_dims]);
+
+Addli_Tensor_Offset addli_add(Addli_Compute_Context *ctx,
+                                     Addli_Tensor_Offset a,
+                                     Addli_Tensor_Offset b);
+
+Addli_Tensor_Offset addli_sub(Addli_Compute_Context *ctx,
+                                     Addli_Tensor_Offset a,
+                                     Addli_Tensor_Offset b);
+
+Addli_Tensor_Offset addli_elem_mul(Addli_Compute_Context *ctx,
+                                          Addli_Tensor_Offset a,
+                                          Addli_Tensor_Offset b);
+
+Addli_Tensor_Offset addli_mat_mul(Addli_Compute_Context *ctx,
+                                          Addli_Tensor_Offset a,
+                                          Addli_Tensor_Offset b);
+
+Addli_Tensor_Offset addli_relu(Addli_Compute_Context *ctx, Addli_Tensor_Offset a);
+
+Addli_Tensor_Offset addli_pow_int(Addli_Compute_Context *ctx, Addli_Tensor_Offset a, uint16_t pow);
+
+Addli_Tensor_Offset addli_exp(Addli_Compute_Context *ctx, Addli_Tensor_Offset a);
+
+Addli_Offset addli__alloc_float(Addli_Data_Array *arr, Addli_Offset num_items);
+
+Addli_Tensor_Offset addli__push_tensor(Addli_Tensor_Array *arr, Addli_Tensor n);
+Addli_Tensor_Offset addli_topo_sort(Addli_Tensor_Array *arr,
+                                    Addli_Tensor_Offset index,
+                                    Addli_Tensor_Offset result[arr->pos]);
+
+void addli_set_param_value(Addli_Compute_Context *ctx, Addli_Tensor_Offset i, Addli_Float *data);
+
+void addli_compute_forward(Addli_Compute_Context *ctx);
+void addli_compute_backward(Addli_Compute_Context *ctx);
 
 #endif
 
 
 #ifdef ADDLI_IMPLEMENTATION
 
-Addli_Node_Offset addli_push_node(Addli_Node_Array *arr, Addli_Node n) {
+Addli_Tensor_Offset addli__push_tensor(Addli_Tensor_Array *arr, Addli_Tensor n) {
     if (!arr->items || arr->capacity == 0) {
         arr->capacity = ADDLI_NODE_ARRAY_INIT_CAP;
         arr->pos = 0;
-        arr->items = (Addli_Node*) ADDLI_CALLOC(arr->capacity, sizeof(Addli_Node));
+        arr->items = (Addli_Tensor*) ADDLI_CALLOC(arr->capacity, sizeof(Addli_Tensor));
         if(!arr->items) ADDLI_PANIC("Could not allocate memory for node array.");
     }
     if (arr->pos == UINT16_MAX) {
@@ -140,37 +180,37 @@ Addli_Node_Offset addli_push_node(Addli_Node_Array *arr, Addli_Node n) {
     }
     if (arr->pos >= arr->capacity) {
         arr->capacity *= 2;
-        arr->items = (Addli_Node*) ADDLI_REALLOC(arr->items,
-                                                 arr->capacity * sizeof(Addli_Node));
+        arr->items = (Addli_Tensor*) ADDLI_REALLOC(arr->items,
+                                                 arr->capacity * sizeof(Addli_Tensor));
         if(!arr->items) ADDLI_PANIC("Could not allocate memory for node array.");
     }
 
-    Addli_Node_Offset pos = arr->pos++;
+    Addli_Tensor_Offset pos = arr->pos++;
     arr->items[pos] = n;
     return pos;
 }
 
-Addli_Node_Offset addli_topo_sort(Addli_Node_Array *arr,
-                                 Addli_Node_Offset index,
-                                 Addli_Node_Offset result[arr->pos]) {
+Addli_Tensor_Offset addli_topo_sort(Addli_Tensor_Array *arr,
+                                 Addli_Tensor_Offset index,
+                                 Addli_Tensor_Offset result[arr->pos]) {
     ADDLI_CHECK_EXPR(
         if (index >= arr->pos) ADDLI_PANIC("Index out of bounds.");
     );
 
     bool *visited = (bool*) ADDLI_CALLOC(arr->pos, sizeof(bool));
     if (!visited) ADDLI_PANIC("Couldn't allocate memory :(");
-    for (Addli_Node_Offset i = 0; i < arr->pos; i++) {
+    for (Addli_Tensor_Offset i = 0; i < arr->pos; i++) {
         visited[i] = false;
     }
 
     // TODO: use the result array as the stack - we already assume that result
-    // array will have enough capacity to hold arr->pos many items. So, we have
+    // array will have enough capacity to hold arr->pos many items. So, we can
     // start the stack at result[arr->pos - 1] and grow downwards. So, split
     // result into a commited part and a stack part
-    Addli_Node_Offset *stack = (Addli_Node_Offset*) ADDLI_CALLOC(arr->pos, sizeof(*stack));
+    Addli_Tensor_Offset *stack = (Addli_Tensor_Offset*) ADDLI_CALLOC(arr->pos, sizeof(*stack));
     if (!stack) ADDLI_PANIC("Couldn't allocate memory :(");
-    Addli_Node_Offset stack_count = 0;
-    Addli_Node_Offset result_idx = 0;
+    Addli_Tensor_Offset stack_count = 0;
+    Addli_Tensor_Offset result_idx = 0;
 
     stack[stack_count++] = index;
     while (stack_count) {
@@ -203,6 +243,17 @@ Addli_Node_Offset addli_topo_sort(Addli_Node_Array *arr,
     ADDLI_FREE(stack);
     ADDLI_FREE(visited);
     return result_idx;
+}
+
+void addli_compute_forward(Addli_Compute_Context *ctx) {
+    ADDLI_CHECK_EXPR(
+        if (!ctx->topo_ordering)
+            ADDLI_PANIC("Need to have topo ordering set before computing forward.");
+    );
+
+    ctx->op_data.pos = 0;
+
+
 }
 
 #endif
