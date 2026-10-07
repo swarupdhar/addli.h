@@ -5,30 +5,16 @@
 
 
 int main(int argc, char **argv) {
-    Addli_Node_Array arr = { 0 };
+    Addli_Compute_Context ctx = { 0 };
 
-    Addli_Node_Offset a = addli_push_node(&arr, (Addli_Node) { 0 });
-    Addli_Node_Offset b = addli_push_node(&arr, (Addli_Node) { 0 });
-    Addli_Node_Offset c = addli_push_node(&arr,
-            (Addli_Node) { .parents = {a, b}, .type = ADDLI_NODE_ADD });
-    Addli_Node_Offset d = addli_push_node(&arr,
-            (Addli_Node) { .parents = {c, a}, .type = ADDLI_NODE_ADD });
-    Addli_Node_Offset e = addli_push_node(&arr,
-            (Addli_Node) { .parents = {d, c}, .type = ADDLI_NODE_MAT_MUL });
+    Addli_Tensor_Index a = addli_zeros(&ctx, 2, (Addli_Dim_Size[]) { 1, 5 }, false);
+    Addli_Tensor_Index b = addli_ones(&ctx, 3, (Addli_Dim_Size[]) { 6, 1, 5 }, false);
 
-    Addli_Node_Offset sorted_list[e];
-    Addli_Node_Offset num_sorted = addli_topo_sort(&arr, e, sorted_list);
+    Addli_Tensor_Index a_plus_b = addli_add(&ctx, a, b);
 
+    Addli_Tensor t_aplusb = ctx.graph.items[a_plus_b];  
 
-    for (Addli_Node_Offset i = 0; i < arr.pos; i++) {
-        printf("[%d] (%s)\n", i, ADDLI_NODE_TYPE_AS_STR[arr.items[i].type]);
-    }
-
-    for (Addli_Node_Offset i = 0; i < num_sorted; i++) {
-        printf("[%d] ", sorted_list[i]);
-        if (i < num_sorted - 1) printf("->");
-        else printf("\n");
-    }
+    Addli_Tensor_Index a_plus_b_elem_mul_b = addli_elem_mul(&ctx, a_plus_b, b);
 
     return 0;
 }
