@@ -19,6 +19,7 @@
     } while (0)
 
 #define ADDLI_MAX(a, b) ((a) > (b) ? a : b)
+#define ADDLI_MIN(a, b) ((a) < (b) ? a : b)
 
 #ifndef ADDLI_CALLOC
 #   define ADDLI_CALLOC calloc
@@ -294,83 +295,41 @@ Addli_Tensor_Index addli__topo_sort(Addli_Tensor_Array *arr,
     return result_idx;
 }
 
-void addli__align_to_dim_size(uint8_t num_dims,
-                              Addli_Dim_Size dims[num_dims],
-                              uint8_t aligned_dim_size,
-                              Addli_Dim_Size result[aligned_dim_size]) {
-    ADDLI_CHECK_EXPR(
-        if (aligned_dim_size < num_dims)
-            ADDLI_PANIC("Can't align to a smaller number of dimensions");
-    );
-
-    for (uint8_t i = 0; i < aligned_dim_size; i++) {
-        if (i < aligned_dim_size - num_dims) {
-            result[i] = 1;
-        }
-        else {
-            result[i] = dims[i - (aligned_dim_size - num_dims)];
-        }
-    }
-}
-
-// TODO: we can do this without having to align first
 bool addli__check_dims_compatible_elemwise(uint8_t num_dim1,
                                            Addli_Dim_Size dim1[ADDLI_MAX_NUM_DIMS],
                                            uint8_t num_dim2,
                                            Addli_Dim_Size dim2[ADDLI_MAX_NUM_DIMS]) {
-    if (num_dim1 == num_dim2) {
-        for (uint8_t i = 0; i < num_dim1; i++) {
-            if (dim1[i] != dim2[i] && dim1[i] != 1 && dim2[i] != 1)
-                return false;
+    for (uint8_t i = 0; i < ADDLI_MIN(num_dim1, num_dim2); i++) {
+        uint8_t idx_1 = num_dim1 - i - 1;
+        uint8_t idx_2 = num_dim2 - i - 1;
+        if (dim1[idx_1] != dim2[idx_2] && dim1[idx_1] != 1 && dim2[idx_2] != 1) {
+            return false;
         }
-        return true;
     }
-
-    Addli_Dim_Size aligned[ADDLI_MAX_NUM_DIMS];
-
-    if (num_dim1 < num_dim2) {
-        addli__align_to_dim_size(num_dim1, dim1, num_dim2, aligned);
-        for (uint8_t i = num_dim2 - num_dim1; i < num_dim2; i++) {
-            if (aligned[i] != dim2[i] && aligned[i] != 1 && dim2[i] != 1)
-                return false;
-        }
-        return true;
-    }
-    else {
-        addli__align_to_dim_size(num_dim2, dim2, num_dim1, aligned);
-        for (uint8_t i = num_dim1 - num_dim2; i < num_dim1; i++) {
-            if (aligned[i] != dim1[i] && aligned[i] != 1 && dim1[i] != 1)
-                return false;
-        }
-        return true;
-    }
+    return true;
 }
 
-// TODO: we can do this without having to align
 void addli__broacast_dim_elemwise(uint8_t num_dim1,
                                   Addli_Dim_Size dim1[num_dim1],
                                   uint8_t num_dim2,
                                   Addli_Dim_Size dim2[num_dim2],
                                   Addli_Dim_Size result[ADDLI_MAX_NUM_DIMS]) {
-    if (num_dim1 == num_dim2) {
-        for (uint8_t i = 0; i < num_dim1; i++) {
-            result[i] = ADDLI_MAX(dim1[i], dim2[i]);
-        }
-    }
-    else if (num_dim1 < num_dim2) {
-        Addli_Dim_Size aligned[ADDLI_MAX_NUM_DIMS];
-        addli__align_to_dim_size(num_dim1, dim1, num_dim2, aligned);
-        for (uint8_t i = 0; i < num_dim2; i++) {
-            result[i] = ADDLI_MAX(aligned[i], dim2[i]);
-        }
-    }
-    else {
-        Addli_Dim_Size aligned[ADDLI_MAX_NUM_DIMS];
-        addli__align_to_dim_size(num_dim2, dim2, num_dim1, aligned);
-        for (uint8_t i = 0; i < num_dim1; i++) {
-            result[i] = ADDLI_MAX(aligned[i], dim1[i]);
-        }
+    uint8_t result_idx = ADDLI_MAX(num_dim1, num_dim2) - 1;
 
+    while (num_dim1 != 0 && num_dim2 != 0) {
+        result[result_idx--] = ADDLI_MAX(dim1[num_dim1 - 1], dim2[num_dim2 - 1]);
+        num_dim1--;
+        num_dim2--;
+    }
+
+    while (num_dim1 != 0) {
+        result[result_idx--] = dim1[num_dim1 - 1];
+        num_dim1--;
+    }
+
+    while (num_dim2 != 0) {
+        result[result_idx--] = dim2[num_dim2 - 1];
+        num_dim2--;
     }
 }
 
@@ -572,6 +531,28 @@ Addli_Tensor_Index addli_elem_mul(Addli_Compute_Context *ctx,
                                  a_elem_mul_b.dim_header.dim_sizes);
 
     return addli__push_tensor(&ctx->graph, a_elem_mul_b);
+}
+
+Addli_Tensor_Index addli_mat_mul(Addli_Compute_Context *ctx,
+                                 Addli_Tensor_Index a,
+                                 Addli_Tensor_Index b) {
+    ADDLI_PANIC("Unimplemented");
+}
+
+Addli_Tensor_Index addli_relu(Addli_Compute_Context *ctx,
+                              Addli_Tensor_Index a) {
+    ADDLI_PANIC("Unimplemented");
+}
+
+Addli_Tensor_Index addli_pow_int(Addli_Compute_Context *ctx,
+                                 Addli_Tensor_Index a,
+                                 uint16_t pow) {
+    ADDLI_PANIC("Unimplemented");
+}
+
+Addli_Tensor_Index addli_exp(Addli_Compute_Context *ctx,
+                             Addli_Tensor_Index a) {
+    ADDLI_PANIC("Unimplemented");
 }
 
 #endif
