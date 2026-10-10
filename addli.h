@@ -182,7 +182,7 @@ Addli_Tensor_Index addli_pow_int(Addli_Compute_Context *ctx,
 Addli_Tensor_Index addli_exp(Addli_Compute_Context *ctx,
                              Addli_Tensor_Index a);
 
-void addli_print_graphviz(Addli_Compute_Context ctx);
+void addli_print_graphviz(FILE* file, Addli_Compute_Context ctx);
 
 void addli_set_param_value(Addli_Compute_Context *ctx,
                            Addli_Tensor_Index i,
@@ -284,7 +284,7 @@ Addli_Tensor_Index addli__topo_sort(Addli_Tensor_Array *arr,
         }
 
         if (ADDLI_TENSOR_HAS_SECOND_PARENT(arr->items[index].type)) {
-            if (!visited[arr->items[index].parents[0]]) {
+            if (!visited[arr->items[index].parents[1]]) {
                 stack[stack_count++] = arr->items[index].parents[1];
             }
         }
@@ -520,7 +520,7 @@ Addli_Tensor_Index addli_elem_mul(Addli_Compute_Context *ctx,
         .value = 0,
         .grad = 0,
         .parents = { a, b },
-        .type = ADDLI_TENSOR_SUB,
+        .type = ADDLI_TENSOR_ELEM_MUL,
         .requires_grad = tensor_a.requires_grad || tensor_b.requires_grad
     };
 
@@ -553,6 +553,80 @@ Addli_Tensor_Index addli_pow_int(Addli_Compute_Context *ctx,
 Addli_Tensor_Index addli_exp(Addli_Compute_Context *ctx,
                              Addli_Tensor_Index a) {
     ADDLI_PANIC("Unimplemented");
+}
+
+void addli_print_graphviz(FILE* file, Addli_Compute_Context ctx) {
+
+    Addli_Tensor_Index *topo_ordering = (Addli_Tensor_Index*) ADDLI_CALLOC(ctx.graph.pos,
+                                                                           sizeof(Addli_Tensor_Index));
+    Addli_Tensor_Index n = addli__topo_sort(&ctx.graph, ctx.graph.pos - 1, topo_ordering);
+
+    fprintf(file, "digraph addli_graph {\n");
+    for (Addli_Tensor_Index i = 0; i < n; i++) {
+        Addli_Tensor t = ctx.graph.items[topo_ordering[i]];
+        switch (t.type) {
+            case ADDLI_TENSOR_PARAMETER: {
+                fprintf(file,
+                        "  Node_%d[label=\"%d:Parameter",
+                        topo_ordering[i],
+                        topo_ordering[i]);
+                fprintf(file, "<");
+                for (uint8_t i = 0; i < t.dim_header.num_dims; i++) {
+                    fprintf(file, "%d", t.dim_header.dim_sizes[i]);
+                    if (i == t.dim_header.num_dims - 1)
+                        fprintf(file, ">");
+                    else
+                        fprintf(file, ",");
+                }
+                fprintf(file, "\", shape=\"circle\"];\n");
+            } break;
+            case ADDLI_TENSOR_ADD: {
+                fprintf(file,
+                    "  Node_%d[label=\"+\", shape=\"diamond\"];\n",
+                    topo_ordering[i]);
+            } break;
+            case ADDLI_TENSOR_SUB: {
+                fprintf(file,
+                    "  Node_%d[label=\"-\", shape=\"diamond\"];\n",
+                    topo_ordering[i]);
+            } break;
+            case ADDLI_TENSOR_ELEM_MUL: {
+                fprintf(file,
+                    "  Node_%d[label=\"*\", shape=\"diamond\"];\n",
+                    topo_ordering[i]);
+            } break;
+            case ADDLI_TENSOR_MAT_MUL: {
+                fprintf(file,
+                    "  Node_%d[label=\"@\", shape=\"diamond\"];\n",
+                    topo_ordering[i]);
+            } break;
+            default: {
+                fprintf(file,
+                        "  Node_%d[label=\"%s\", shape=\"diamond\"];\n",
+                        topo_ordering[i],
+                        ADDLI_TENSOR_TYPE_AS_STR[t.type]);
+            } break;
+        }
+    }
+
+    for (Addli_Tensor_Index i = 0; i < n; i++) {
+        Addli_Tensor_Index reversed = n - i - 1;
+        Addli_Tensor t = ctx.graph.items[topo_ordering[reversed]];
+        if (t.type != ADDLI_TENSOR_PARAMETER) {
+            fprintf(file,
+                    "  Node_%d -> Node_%d;\n",
+                    t.parents[0],
+                    topo_ordering[reversed]);
+            if (ADDLI_TENSOR_HAS_SECOND_PARENT(t.type)) {
+            fprintf(file,
+                    "  Node_%d -> Node_%d;\n",
+                    t.parents[1],
+                    topo_ordering[reversed]);
+            }
+        }
+    }
+
+    fprintf(file, "}");
 }
 
 #endif

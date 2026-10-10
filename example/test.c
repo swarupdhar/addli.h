@@ -16,5 +16,7 @@ int main(int argc, char **argv) {
 
     Addli_Tensor_Index a_plus_b_elem_mul_b = addli_elem_mul(&ctx, a_plus_b, b);
 
+    addli_print_graphviz(stdout, ctx);
+
     return 0;
 }
