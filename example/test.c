@@ -16,6 +16,17 @@ int main(int argc, char **argv) {
 
     Addli_Tensor_Index a_plus_b_elem_mul_b = addli_elem_mul(&ctx, a_plus_b, b);
 
+    Addli_Tensor_Index c = addli_zeros(&ctx, 2, (Addli_Dim_Size[]) {5, 2}, false);
+
+    Addli_Tensor_Index a_plus_b_elem_mul_b_matmul_c = addli_mat_mul(&ctx, a_plus_b_elem_mul_b, c);
+
+    Addli_Tensor t_final = ctx.graph.items[a_plus_b_elem_mul_b_matmul_c];
+
+    for (Addli_Num_Dim_Int_Type i = 0; i < t_final.num_dims; i++) {
+        printf(" %d ", t_final.dims[i]);
+    }
+    printf("\n");
+
     addli_print_graphviz(stdout, ctx);
 
     return 0;

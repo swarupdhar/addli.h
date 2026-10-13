@@ -335,7 +335,14 @@ bool addli__check_dims_compatible_matmul(Addli_Num_Dim_Int_Type num_dim1,
         if (num_dim1 < 2 || num_dim1 < 2)
             ADDLI_PANIC("Can't do matmul with tensor dimension less than 2");
     );
-    ADDLI_PANIC("Unimplemented");
+
+    if (dim1[num_dim1 - 1] != dim2[num_dim2 - 2]) return false;
+
+    return addli__check_dims_compatible_elemwise(num_dim1 - 2,
+                                                 dim1,
+                                                 num_dim2 - 2,
+                                                 dim2);
+
 }
 
 
@@ -348,7 +355,15 @@ void addli__broacast_dim_matmul(Addli_Num_Dim_Int_Type num_dim1,
         if (num_dim1 < 2 || num_dim1 < 2)
             ADDLI_PANIC("Can't do matmul with tensor dimension less than 2");
     );
-    ADDLI_PANIC("Unimplemented");
+
+    addli__broacast_dim_elemwise(num_dim1 - 2,
+                                 dim1,
+                                 num_dim2 - 2,
+                                 dim2,
+                                 result);
+
+    result[ADDLI_MAX(num_dim1, num_dim2) - 2] = dim1[num_dim1 - 2];
+    result[ADDLI_MAX(num_dim1, num_dim2) - 1] = dim2[num_dim2 - 1];
 }
 
 Addli_Tensor_Index addli_zeros(Addli_Compute_Context *ctx,
