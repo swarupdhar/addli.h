@@ -39,20 +39,6 @@
 #   define ADDLI_CHECK_EXPR(...)
 #endif
 
-
-typedef uint32_t Addli_Offset;
-typedef uint16_t Addli_Dim_Size;
-
-#ifndef ADDLI_MAX_NUM_DIMS
-#   define ADDLI_MAX_NUM_DIMS 8
-#endif
-
-typedef struct {
-    Addli_Offset   num_items;
-    Addli_Dim_Size dim_sizes[ADDLI_MAX_NUM_DIMS];
-    uint8_t        num_dims;
-} Addli_NDArray_Header;
-
 #define ADDLI_TENSOR_TYPE_LIST(X)                                              \
     X(ADDLI_TENSOR_PARAMETER)                                                  \
     X(ADDLI_TENSOR__UNARY_OP_START)                                            \
@@ -79,15 +65,23 @@ static const char *ADDLI_TENSOR_TYPE_AS_STR[] = {
 };
 #undef X
 
+typedef uint32_t Addli_Offset;
+typedef uint16_t Addli_Dim_Size;
 typedef uint16_t Addli_Tensor_Index;
+typedef uint8_t  Addli_Num_Dim_Int_Type;
+
+#ifndef ADDLI_MAX_NUM_DIMS
+#   define ADDLI_MAX_NUM_DIMS 8
+#endif
 
 typedef struct {
-    Addli_NDArray_Header dim_header;
-    Addli_Offset         value;
-    Addli_Offset         grad;
-    Addli_Tensor_Index   parents[2];
-    Addli_Tensor_Type    type;
-    bool                 requires_grad;
+    Addli_Offset           value;
+    Addli_Offset           grad;
+    Addli_Dim_Size         dims[ADDLI_MAX_NUM_DIMS];
+    Addli_Tensor_Index     parents[2];
+    Addli_Tensor_Type      type;
+    bool                   requires_grad;
+    Addli_Num_Dim_Int_Type num_dims;
 } Addli_Tensor;
 
 #ifndef ADDLI_TENSOR_ARRAY_INIT_CAP
@@ -96,7 +90,7 @@ typedef struct {
 
 typedef struct {
     Addli_Tensor       *items;
-    Addli_Offset       capacity;
+    Addli_Tensor_Index capacity;
     Addli_Tensor_Index pos;
 } Addli_Tensor_Array;
 
@@ -117,16 +111,16 @@ typedef struct {
 } Addli_Data_Array;
 
 typedef struct {
-    Addli_Tensor_Array graph;
     Addli_Data_Array   param_data;
     Addli_Data_Array   op_data;
+    Addli_Tensor_Array graph;
     Addli_Tensor_Index *topo_ordering;
     Addli_Tensor_Index num_ordered;
 } Addli_Compute_Context;
 
 
 Addli_Tensor_Index addli__push_tensor(Addli_Tensor_Array *arr,
-                                      Addli_Tensor n);
+                                      Addli_Tensor t);
 
 Addli_Offset addli__reserve_data(Addli_Data_Array *arr,
                                  Addli_Offset num_items);
@@ -135,24 +129,24 @@ Addli_Tensor_Index addli__topo_sort(Addli_Tensor_Array *arr,
                                     Addli_Tensor_Index index,
                                     Addli_Tensor_Index result[arr->pos]);
 
-bool addli__check_dims_compatible_elemwise(uint8_t num_dim1,
+bool addli__check_dims_compatible_elemwise(Addli_Num_Dim_Int_Type num_dim1,
                                            Addli_Dim_Size dim1[num_dim1],
-                                           uint8_t num_dim2,
+                                           Addli_Num_Dim_Int_Type num_dim2,
                                            Addli_Dim_Size dim2[num_dim2]);
 
-void addli__broacast_dim_elemwise(uint8_t num_dim1,
+void addli__broacast_dim_elemwise(Addli_Num_Dim_Int_Type num_dim1,
                                   Addli_Dim_Size dim1[num_dim1],
-                                  uint8_t num_dim2,
+                                  Addli_Num_Dim_Int_Type num_dim2,
                                   Addli_Dim_Size dim2[num_dim2],
                                   Addli_Dim_Size result[ADDLI_MAX_NUM_DIMS]);
 
 Addli_Tensor_Index addli_zeros(Addli_Compute_Context *ctx,
-                               uint8_t num_dims,
+                               Addli_Num_Dim_Int_Type num_dims,
                                Addli_Dim_Size dims[num_dims],
                                bool req_grad);
 
 Addli_Tensor_Index addli_ones(Addli_Compute_Context *ctx,
-                              uint8_t num_dims,
+                              Addli_Num_Dim_Int_Type num_dims,
                               Addli_Dim_Size dims[num_dims],
                               bool req_grad);
 
@@ -295,13 +289,13 @@ Addli_Tensor_Index addli__topo_sort(Addli_Tensor_Array *arr,
     return result_idx;
 }
 
-bool addli__check_dims_compatible_elemwise(uint8_t num_dim1,
-                                           Addli_Dim_Size dim1[ADDLI_MAX_NUM_DIMS],
-                                           uint8_t num_dim2,
-                                           Addli_Dim_Size dim2[ADDLI_MAX_NUM_DIMS]) {
-    for (uint8_t i = 0; i < ADDLI_MIN(num_dim1, num_dim2); i++) {
-        uint8_t idx_1 = num_dim1 - i - 1;
-        uint8_t idx_2 = num_dim2 - i - 1;
+bool addli__check_dims_compatible_elemwise(Addli_Num_Dim_Int_Type num_dim1,
+                                           Addli_Dim_Size dim1[num_dim1],
+                                           Addli_Num_Dim_Int_Type num_dim2,
+                                           Addli_Dim_Size dim2[num_dim2]) {
+    for (Addli_Num_Dim_Int_Type i = 0; i < ADDLI_MIN(num_dim1, num_dim2); i++) {
+        Addli_Num_Dim_Int_Type idx_1 = num_dim1 - i - 1;
+        Addli_Num_Dim_Int_Type idx_2 = num_dim2 - i - 1;
         if (dim1[idx_1] != dim2[idx_2] && dim1[idx_1] != 1 && dim2[idx_2] != 1) {
             return false;
         }
@@ -309,12 +303,12 @@ bool addli__check_dims_compatible_elemwise(uint8_t num_dim1,
     return true;
 }
 
-void addli__broacast_dim_elemwise(uint8_t num_dim1,
+void addli__broacast_dim_elemwise(Addli_Num_Dim_Int_Type num_dim1,
                                   Addli_Dim_Size dim1[num_dim1],
-                                  uint8_t num_dim2,
+                                  Addli_Num_Dim_Int_Type num_dim2,
                                   Addli_Dim_Size dim2[num_dim2],
                                   Addli_Dim_Size result[ADDLI_MAX_NUM_DIMS]) {
-    uint8_t result_idx = ADDLI_MAX(num_dim1, num_dim2) - 1;
+    Addli_Num_Dim_Int_Type result_idx = ADDLI_MAX(num_dim1, num_dim2) - 1;
 
     while (num_dim1 != 0 && num_dim2 != 0) {
         result[result_idx--] = ADDLI_MAX(dim1[num_dim1 - 1], dim2[num_dim2 - 1]);
@@ -333,40 +327,74 @@ void addli__broacast_dim_elemwise(uint8_t num_dim1,
     }
 }
 
+bool addli__check_dims_compatible_matmul(Addli_Num_Dim_Int_Type num_dim1,
+                                         Addli_Dim_Size dim1[num_dim1],
+                                         Addli_Num_Dim_Int_Type num_dim2,
+                                         Addli_Dim_Size dim2[num_dim2]) {
+    ADDLI_CHECK_EXPR(
+        if (num_dim1 < 2 || num_dim1 < 2)
+            ADDLI_PANIC("Can't do matmul with tensor dimension less than 2");
+    );
+    ADDLI_PANIC("Unimplemented");
+}
+
+
+void addli__broacast_dim_matmul(Addli_Num_Dim_Int_Type num_dim1,
+                                Addli_Dim_Size dim1[num_dim1],
+                                Addli_Num_Dim_Int_Type num_dim2,
+                                Addli_Dim_Size dim2[num_dim2],
+                                Addli_Dim_Size result[ADDLI_MAX_NUM_DIMS]) {
+    ADDLI_CHECK_EXPR(
+        if (num_dim1 < 2 || num_dim1 < 2)
+            ADDLI_PANIC("Can't do matmul with tensor dimension less than 2");
+    );
+    ADDLI_PANIC("Unimplemented");
+}
+
 Addli_Tensor_Index addli_zeros(Addli_Compute_Context *ctx,
-                               uint8_t num_dims,
+                               Addli_Num_Dim_Int_Type num_dims,
                                Addli_Dim_Size dims[num_dims],
                                bool req_grad) {
+    ADDLI_CHECK_EXPR(
+        if (num_dims > ADDLI_MAX_NUM_DIMS)
+            ADDLI_PANIC("Can't exceed maximum number of dimensions allowed " ADDLI_STR(ADDLI_MAX_NUM_DIMS));
+    );
+
     Addli_Tensor t = (Addli_Tensor) {
-        .dim_header = {
-            .num_items = 1,
-            .num_dims = num_dims,
-            .dim_sizes = { 0 }
-        },
         .value = 0,
         .grad = 0,
+        .dims = { 0 },
         .parents = { 0, 0 },
         .type = ADDLI_TENSOR_PARAMETER,
-        .requires_grad = req_grad
+        .requires_grad = req_grad,
+        .num_dims = num_dims
     };
-    for (uint8_t i = 0; i < num_dims; i++) {
-        t.dim_header.dim_sizes[i] = dims[i];
-        t.dim_header.num_items *= dims[i];
+
+    Addli_Offset num_items = 1;
+
+    for (Addli_Num_Dim_Int_Type i = 0; i < num_dims; i++) {
+        ADDLI_CHECK_EXPR(
+            if (dims[i] == 0)
+                ADDLI_PANIC("A dimension of size 0 isn't allowed.");
+        );
+        t.dims[i] = dims[i];
+        num_items *= dims[i];
     }
 
     Addli_Tensor_Index idx = addli__push_tensor(&ctx->graph, t);
 
-    Addli_Offset val_start = addli__reserve_data(&ctx->param_data,
-                                                 t.dim_header.num_items);
-    ctx->graph.items[idx].value = val_start;
-
-    for (Addli_Offset i = 0; i < t.dim_header.num_items; i++) {
+    Addli_Offset val_start = addli__reserve_data(&ctx->param_data, num_items);
+    for (Addli_Offset i = 0; i < num_items; i++) {
         ctx->param_data.items[val_start + i] = 0.0f;
     }
 
+    ctx->graph.items[idx].value = val_start;
+
     if (req_grad) {
-        Addli_Offset grad_start = addli__reserve_data(&ctx->param_data,
-                                                      t.dim_header.num_items);
+        Addli_Offset grad_start = addli__reserve_data(&ctx->param_data, num_items);
+        for (Addli_Offset i = 0; i < num_items; i++) {
+            ctx->param_data.items[grad_start + i] = 0.0f;
+        }
         ctx->graph.items[idx].grad = grad_start;
     }
 
@@ -374,39 +402,49 @@ Addli_Tensor_Index addli_zeros(Addli_Compute_Context *ctx,
 }
 
 Addli_Tensor_Index addli_ones(Addli_Compute_Context *ctx,
-                              uint8_t num_dims,
+                              Addli_Num_Dim_Int_Type num_dims,
                               Addli_Dim_Size dims[num_dims],
                               bool req_grad) {
+    ADDLI_CHECK_EXPR(
+        if (num_dims > ADDLI_MAX_NUM_DIMS)
+            ADDLI_PANIC("Can't exceed maximum number of dimensions allowed " ADDLI_STR(ADDLI_MAX_NUM_DIMS));
+    );
+
     Addli_Tensor t = (Addli_Tensor) {
-        .dim_header = {
-            .num_items = 1,
-            .num_dims = num_dims,
-            .dim_sizes = { 0 }
-        },
         .value = 0,
         .grad = 0,
+        .dims = { 0 },
         .parents = { 0, 0 },
         .type = ADDLI_TENSOR_PARAMETER,
-        .requires_grad = req_grad
+        .requires_grad = req_grad,
+        .num_dims = num_dims
     };
-    for (uint8_t i = 0; i < num_dims; i++) {
-        t.dim_header.dim_sizes[i] = dims[i];
-        t.dim_header.num_items *= dims[i];
+
+    Addli_Offset num_items = 1;
+
+    for (Addli_Num_Dim_Int_Type i = 0; i < num_dims; i++) {
+        ADDLI_CHECK_EXPR(
+            if (dims[i] == 0)
+                ADDLI_PANIC("A dimension of size 0 isn't allowed.");
+        );
+        t.dims[i] = dims[i];
+        num_items *= dims[i];
     }
 
     Addli_Tensor_Index idx = addli__push_tensor(&ctx->graph, t);
 
-    Addli_Offset val_start = addli__reserve_data(&ctx->param_data,
-                                                 t.dim_header.num_items);
-    ctx->graph.items[idx].value = val_start;
-
-    for (Addli_Offset i = 0; i < t.dim_header.num_items; i++) {
+    Addli_Offset val_start = addli__reserve_data(&ctx->param_data, num_items);
+    for (Addli_Offset i = 0; i < num_items; i++) {
         ctx->param_data.items[val_start + i] = 1.0f;
     }
 
+    ctx->graph.items[idx].value = val_start;
+
     if (req_grad) {
-        Addli_Offset grad_start = addli__reserve_data(&ctx->param_data,
-                                                      t.dim_header.num_items);
+        Addli_Offset grad_start = addli__reserve_data(&ctx->param_data, num_items);
+        for (Addli_Offset i = 0; i < num_items; i++) {
+            ctx->param_data.items[grad_start + i] = 0.0f;
+        }
         ctx->graph.items[idx].grad = grad_start;
     }
 
@@ -420,35 +458,32 @@ Addli_Tensor_Index addli_add(Addli_Compute_Context *ctx,
     Addli_Tensor tensor_b = ctx->graph.items[b];
     Addli_Tensor *bigger = &tensor_a;
 
-    if (tensor_b.dim_header.num_dims > tensor_a.dim_header.num_dims) {
+    if (tensor_b.num_dims > tensor_a.num_dims) {
         bigger = &tensor_b;
     }
 
-    if (!addli__check_dims_compatible_elemwise(tensor_a.dim_header.num_dims,
-                                               tensor_a.dim_header.dim_sizes,
-                                               tensor_b.dim_header.num_dims,
-                                               tensor_b.dim_header.dim_sizes)) {
+    if (!addli__check_dims_compatible_elemwise(tensor_a.num_dims,
+                                               tensor_a.dims,
+                                               tensor_b.num_dims,
+                                               tensor_b.dims)) {
         ADDLI_PANIC("Incompatible dimension sizes for addli_add.");
     }
 
     Addli_Tensor a_plus_b = (Addli_Tensor) {
-        .dim_header = {
-            .num_items = bigger->dim_header.num_items,
-            .dim_sizes = { 0 },
-            .num_dims = bigger->dim_header.num_dims
-        },
         .value = 0,
         .grad = 0,
+        .dims = { 0 },
         .parents = { a, b },
         .type = ADDLI_TENSOR_ADD,
-        .requires_grad = tensor_a.requires_grad || tensor_b.requires_grad
+        .requires_grad = tensor_a.requires_grad || tensor_b.requires_grad,
+        .num_dims = bigger->num_dims
     };
 
-    addli__broacast_dim_elemwise(tensor_a.dim_header.num_dims,
-                                 tensor_a.dim_header.dim_sizes,
-                                 tensor_b.dim_header.num_dims,
-                                 tensor_b.dim_header.dim_sizes,
-                                 a_plus_b.dim_header.dim_sizes);
+    addli__broacast_dim_elemwise(tensor_a.num_dims,
+                                 tensor_a.dims,
+                                 tensor_b.num_dims,
+                                 tensor_b.dims,
+                                 a_plus_b.dims);
 
     return addli__push_tensor(&ctx->graph, a_plus_b);
 }
@@ -460,35 +495,32 @@ Addli_Tensor_Index addli_sub(Addli_Compute_Context *ctx,
     Addli_Tensor tensor_b = ctx->graph.items[b];
     Addli_Tensor *bigger = &tensor_a;
 
-    if (tensor_b.dim_header.num_dims > tensor_a.dim_header.num_dims) {
+    if (tensor_b.num_dims > tensor_a.num_dims) {
         bigger = &tensor_b;
     }
 
-    if (!addli__check_dims_compatible_elemwise(tensor_a.dim_header.num_dims,
-                                               tensor_a.dim_header.dim_sizes,
-                                               tensor_b.dim_header.num_dims,
-                                               tensor_b.dim_header.dim_sizes)) {
+    if (!addli__check_dims_compatible_elemwise(tensor_a.num_dims,
+                                               tensor_a.dims,
+                                               tensor_b.num_dims,
+                                               tensor_b.dims)) {
         ADDLI_PANIC("Incompatible dimension sizes for addli_sub.");
     }
 
     Addli_Tensor a_minus_b = (Addli_Tensor) {
-        .dim_header = {
-            .num_items = bigger->dim_header.num_items,
-            .dim_sizes = { 0 },
-            .num_dims = bigger->dim_header.num_dims
-        },
         .value = 0,
         .grad = 0,
+        .dims = { 0 },
         .parents = { a, b },
         .type = ADDLI_TENSOR_SUB,
-        .requires_grad = tensor_a.requires_grad || tensor_b.requires_grad
+        .requires_grad = tensor_a.requires_grad || tensor_b.requires_grad,
+        .num_dims = bigger->num_dims
     };
 
-    addli__broacast_dim_elemwise(tensor_a.dim_header.num_dims,
-                                 tensor_a.dim_header.dim_sizes,
-                                 tensor_b.dim_header.num_dims,
-                                 tensor_b.dim_header.dim_sizes,
-                                 a_minus_b.dim_header.dim_sizes);
+    addli__broacast_dim_elemwise(tensor_a.num_dims,
+                                 tensor_a.dims,
+                                 tensor_b.num_dims,
+                                 tensor_b.dims,
+                                 a_minus_b.dims);
 
     return addli__push_tensor(&ctx->graph, a_minus_b);
 }
@@ -500,35 +532,32 @@ Addli_Tensor_Index addli_elem_mul(Addli_Compute_Context *ctx,
     Addli_Tensor tensor_b = ctx->graph.items[b];
     Addli_Tensor *bigger = &tensor_a;
 
-    if (tensor_b.dim_header.num_dims > tensor_a.dim_header.num_dims) {
+    if (tensor_b.num_dims > tensor_a.num_dims) {
         bigger = &tensor_b;
     }
 
-    if (!addli__check_dims_compatible_elemwise(tensor_a.dim_header.num_dims,
-                                               tensor_a.dim_header.dim_sizes,
-                                               tensor_b.dim_header.num_dims,
-                                               tensor_b.dim_header.dim_sizes)) {
+    if (!addli__check_dims_compatible_elemwise(tensor_a.num_dims,
+                                               tensor_a.dims,
+                                               tensor_b.num_dims,
+                                               tensor_b.dims)) {
         ADDLI_PANIC("Incompatible dimension sizes for addli_elem_mul.");
     }
 
     Addli_Tensor a_elem_mul_b = (Addli_Tensor) {
-        .dim_header = {
-            .num_items = bigger->dim_header.num_items,
-            .dim_sizes = { 0 },
-            .num_dims = bigger->dim_header.num_dims
-        },
         .value = 0,
         .grad = 0,
+        .dims = { 0 },
         .parents = { a, b },
         .type = ADDLI_TENSOR_ELEM_MUL,
-        .requires_grad = tensor_a.requires_grad || tensor_b.requires_grad
+        .requires_grad = tensor_a.requires_grad || tensor_b.requires_grad,
+        .num_dims = bigger->num_dims
     };
 
-    addli__broacast_dim_elemwise(tensor_a.dim_header.num_dims,
-                                 tensor_a.dim_header.dim_sizes,
-                                 tensor_b.dim_header.num_dims,
-                                 tensor_b.dim_header.dim_sizes,
-                                 a_elem_mul_b.dim_header.dim_sizes);
+    addli__broacast_dim_elemwise(tensor_a.num_dims,
+                                 tensor_a.dims,
+                                 tensor_b.num_dims,
+                                 tensor_b.dims,
+                                 a_elem_mul_b.dims);
 
     return addli__push_tensor(&ctx->graph, a_elem_mul_b);
 }
@@ -536,7 +565,38 @@ Addli_Tensor_Index addli_elem_mul(Addli_Compute_Context *ctx,
 Addli_Tensor_Index addli_mat_mul(Addli_Compute_Context *ctx,
                                  Addli_Tensor_Index a,
                                  Addli_Tensor_Index b) {
-    ADDLI_PANIC("Unimplemented");
+    Addli_Tensor tensor_a = ctx->graph.items[a];
+    Addli_Tensor tensor_b = ctx->graph.items[b];
+    Addli_Tensor *bigger = &tensor_a;
+
+    if (tensor_b.num_dims > tensor_a.num_dims) {
+        bigger = &tensor_b;
+    }
+
+    if (!addli__check_dims_compatible_matmul(tensor_a.num_dims,
+                                             tensor_a.dims,
+                                             tensor_b.num_dims,
+                                             tensor_b.dims)) {
+        ADDLI_PANIC("Incompatible dimension sizes for addli_mat_mul.");
+    }
+
+    Addli_Tensor a_mat_mul_b = (Addli_Tensor) {
+        .value = 0,
+        .grad = 0,
+        .dims = { 0 },
+        .parents = { a, b },
+        .type = ADDLI_TENSOR_MAT_MUL,
+        .requires_grad = tensor_a.requires_grad || tensor_b.requires_grad,
+        .num_dims = bigger->num_dims
+    };
+
+    addli__broacast_dim_matmul(tensor_a.num_dims,
+                               tensor_a.dims,
+                               tensor_b.num_dims,
+                               tensor_b.dims,
+                               a_mat_mul_b.dims);
+
+    return addli__push_tensor(&ctx->graph, a_mat_mul_b);
 }
 
 Addli_Tensor_Index addli_relu(Addli_Compute_Context *ctx,
@@ -571,9 +631,9 @@ void addli_print_graphviz(FILE* file, Addli_Compute_Context ctx) {
                         topo_ordering[i],
                         topo_ordering[i]);
                 fprintf(file, "<");
-                for (uint8_t i = 0; i < t.dim_header.num_dims; i++) {
-                    fprintf(file, "%d", t.dim_header.dim_sizes[i]);
-                    if (i == t.dim_header.num_dims - 1)
+                for (Addli_Num_Dim_Int_Type i = 0; i < t.num_dims; i++) {
+                    fprintf(file, "%d", t.dims[i]);
+                    if (i == t.num_dims - 1)
                         fprintf(file, ">");
                     else
                         fprintf(file, ",");
