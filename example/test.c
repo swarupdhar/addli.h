@@ -20,12 +20,12 @@ int main(int argc, char **argv) {
 
     Addli_Tensor_Index a_plus_b_elem_mul_b_matmul_c = addli_mat_mul(&ctx, a_plus_b_elem_mul_b, c);
 
-    Addli_Tensor t_final = ctx.graph.items[a_plus_b_elem_mul_b_matmul_c];
+    Addli_Tensor_Index relu = addli_relu(&ctx, a_plus_b_elem_mul_b_matmul_c);
 
-    for (Addli_Num_Dim_Int_Type i = 0; i < t_final.num_dims; i++) {
-        printf(" %d ", t_final.dims[i]);
-    }
-    printf("\n");
+    Addli_Tensor_Index sq = addli_pow_int(&ctx, relu, (int16_t) 2);
+
+    Addli_Tensor_Index exp = addli_exp(&ctx, sq);
+
 
     addli_print_graphviz(stdout, ctx);
 
