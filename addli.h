@@ -171,7 +171,7 @@ Addli_Tensor_Index addli_relu(Addli_Compute_Context *ctx,
 
 Addli_Tensor_Index addli_pow_int(Addli_Compute_Context *ctx,
                                  Addli_Tensor_Index a,
-                                 uint16_t pow);
+                                 int16_t pow);
 
 Addli_Tensor_Index addli_exp(Addli_Compute_Context *ctx,
                              Addli_Tensor_Index a);
@@ -612,18 +612,33 @@ Addli_Tensor_Index addli_mat_mul(Addli_Compute_Context *ctx,
 
 Addli_Tensor_Index addli_relu(Addli_Compute_Context *ctx,
                               Addli_Tensor_Index a) {
-    ADDLI_PANIC("Unimplemented");
+    Addli_Tensor relu = ctx->graph.items[a];
+    relu.type = ADDLI_TENSOR_RELU;
+    relu.parents[0] = a;
+    relu.parents[1] = 0;
+
+    return addli__push_tensor(&ctx->graph, relu);
 }
 
 Addli_Tensor_Index addli_pow_int(Addli_Compute_Context *ctx,
                                  Addli_Tensor_Index a,
-                                 uint16_t pow) {
-    ADDLI_PANIC("Unimplemented");
+                                 int16_t pow) {
+    Addli_Tensor pow_int = ctx->graph.items[a];
+    pow_int.type = ADDLI_TENSOR_POW_INT;
+    pow_int.parents[0] = a;
+    pow_int.parents[1] = pow;
+
+    return addli__push_tensor(&ctx->graph, pow_int);
 }
 
 Addli_Tensor_Index addli_exp(Addli_Compute_Context *ctx,
                              Addli_Tensor_Index a) {
-    ADDLI_PANIC("Unimplemented");
+    Addli_Tensor exp = ctx->graph.items[a];
+    exp.type = ADDLI_TENSOR_EXP;
+    exp.parents[0] = a;
+    exp.parents[1] = 0;
+
+    return addli__push_tensor(&ctx->graph, exp);
 }
 
 void addli_print_graphviz(FILE* file, Addli_Compute_Context ctx) {
