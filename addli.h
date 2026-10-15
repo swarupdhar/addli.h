@@ -633,7 +633,7 @@ void addli_print_graphviz(FILE* file, Addli_Compute_Context ctx) {
         switch (t.type) {
             case ADDLI_TENSOR_PARAMETER: {
                 fprintf(file,
-                        "  Node_%d[label=\"%d:Parameter",
+                        "  Node_%d[label=\"#%d:Parameter",
                         topo_ordering[i],
                         topo_ordering[i]);
                 fprintf(file, "<");
@@ -644,31 +644,65 @@ void addli_print_graphviz(FILE* file, Addli_Compute_Context ctx) {
                     else
                         fprintf(file, ",");
                 }
-                fprintf(file, "\", shape=\"circle\"];\n");
+                fprintf(file, "\", shape=\"box\"];\n");
             } break;
             case ADDLI_TENSOR_ADD: {
                 fprintf(file,
-                    "  Node_%d[label=\"+\", shape=\"diamond\"];\n",
-                    topo_ordering[i]);
+                    "  Node_%d[label=\"#%d:Add(#%d, #%d)\", shape=\"oval\"];\n",
+                    topo_ordering[i],
+                    topo_ordering[i],
+                    t.parents[0],
+                    t.parents[1]);
             } break;
             case ADDLI_TENSOR_SUB: {
                 fprintf(file,
-                    "  Node_%d[label=\"-\", shape=\"diamond\"];\n",
-                    topo_ordering[i]);
+                    "  Node_%d[label=\"#%d:Sub(#%d, #%d)\", shape=\"oval\"];\n",
+                    topo_ordering[i],
+                    topo_ordering[i],
+                    t.parents[0],
+                    t.parents[1]);
             } break;
             case ADDLI_TENSOR_ELEM_MUL: {
                 fprintf(file,
-                    "  Node_%d[label=\"*\", shape=\"diamond\"];\n",
-                    topo_ordering[i]);
+                    "  Node_%d[label=\"#%d:Hadamard(#%d, #%d)\", shape=\"oval\"];\n",
+                    topo_ordering[i],
+                    topo_ordering[i],
+                    t.parents[0],
+                    t.parents[1]);
             } break;
             case ADDLI_TENSOR_MAT_MUL: {
                 fprintf(file,
-                    "  Node_%d[label=\"@\", shape=\"diamond\"];\n",
-                    topo_ordering[i]);
+                    "  Node_%d[label=\"#%d:Matmul(#%d, #%d)\", shape=\"oval\"];\n",
+                    topo_ordering[i],
+                    topo_ordering[i],
+                    t.parents[0],
+                    t.parents[1]);
+            } break;
+            case ADDLI_TENSOR_RELU: {
+                fprintf(file,
+                    "  Node_%d[label=\"#%d:Relu(#%d)\", shape=\"oval\"];\n",
+                    topo_ordering[i],
+                    topo_ordering[i],
+                    t.parents[0]);
+            } break;
+            case ADDLI_TENSOR_POW_INT: {
+                fprintf(file,
+                    "  Node_%d[label=\"#%d:IntPow(#%d, %d)\", shape=\"oval\"];\n",
+                    topo_ordering[i],
+                    topo_ordering[i],
+                    t.parents[0],
+                    t.parents[1]);
+            } break;
+            case ADDLI_TENSOR_EXP: {
+                fprintf(file,
+                    "  Node_%d[label=\"#%d:Exp(#%d)\", shape=\"oval\"];\n",
+                    topo_ordering[i],
+                    topo_ordering[i],
+                    t.parents[0]);
             } break;
             default: {
                 fprintf(file,
-                        "  Node_%d[label=\"%s\", shape=\"diamond\"];\n",
+                        "  Node_%d[label=\"%s\", shape=\"oval\"];\n",
                         topo_ordering[i],
                         ADDLI_TENSOR_TYPE_AS_STR[t.type]);
             } break;
