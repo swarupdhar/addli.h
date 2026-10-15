@@ -247,18 +247,13 @@ Addli_Tensor_Index addli__topo_sort(Addli_Tensor_Array *arr,
         visited[i] = false;
     }
 
-    // TODO: use the result array as the stack - we already assume that result
-    // array will have enough capacity to hold arr->pos many items. So, we can
-    // start the stack at result[arr->pos - 1] and grow downwards. So, split
-    // result into a commited part and a stack part
-    Addli_Tensor_Index *stack = (Addli_Tensor_Index*) ADDLI_CALLOC(arr->pos, sizeof(*stack));
-    if (!stack) ADDLI_PANIC("Couldn't allocate memory :(");
     Addli_Tensor_Index stack_count = 0;
     Addli_Tensor_Index result_idx = 0;
 
-    stack[stack_count++] = index;
+    stack_count++;
+    result[arr->pos - stack_count] = index;
     while (stack_count) {
-        index = stack[stack_count-1];
+        index = result[arr->pos - stack_count];
 
         if (visited[index]) {
             result[result_idx++] = index;
@@ -274,17 +269,18 @@ Addli_Tensor_Index addli__topo_sort(Addli_Tensor_Array *arr,
         }
 
         if (!visited[arr->items[index].parents[0]]) {
-            stack[stack_count++] = arr->items[index].parents[0];
+            stack_count++;
+            result[arr->pos - stack_count] = arr->items[index].parents[0];
         }
 
         if (ADDLI_TENSOR_HAS_SECOND_PARENT(arr->items[index].type)) {
             if (!visited[arr->items[index].parents[1]]) {
-                stack[stack_count++] = arr->items[index].parents[1];
+                stack_count++;
+                result[arr->pos - stack_count] = arr->items[index].parents[1];
             }
         }
     }
 
-    ADDLI_FREE(stack);
     ADDLI_FREE(visited);
     return result_idx;
 }
