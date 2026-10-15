@@ -467,11 +467,6 @@ Addli_Tensor_Index addli_add(Addli_Compute_Context *ctx,
                              Addli_Tensor_Index b) {
     Addli_Tensor tensor_a = ctx->graph.items[a];
     Addli_Tensor tensor_b = ctx->graph.items[b];
-    Addli_Tensor *bigger = &tensor_a;
-
-    if (tensor_b.num_dims > tensor_a.num_dims) {
-        bigger = &tensor_b;
-    }
 
     if (!addli__check_dims_compatible_elemwise(tensor_a.num_dims,
                                                tensor_a.dims,
@@ -487,7 +482,7 @@ Addli_Tensor_Index addli_add(Addli_Compute_Context *ctx,
         .parents = { a, b },
         .type = ADDLI_TENSOR_ADD,
         .requires_grad = tensor_a.requires_grad || tensor_b.requires_grad,
-        .num_dims = bigger->num_dims
+        .num_dims = ADDLI_MAX(tensor_a.num_dims, tensor_b.num_dims)
     };
 
     addli__broacast_dim_elemwise(tensor_a.num_dims,
@@ -504,11 +499,6 @@ Addli_Tensor_Index addli_sub(Addli_Compute_Context *ctx,
                              Addli_Tensor_Index b) {
     Addli_Tensor tensor_a = ctx->graph.items[a];
     Addli_Tensor tensor_b = ctx->graph.items[b];
-    Addli_Tensor *bigger = &tensor_a;
-
-    if (tensor_b.num_dims > tensor_a.num_dims) {
-        bigger = &tensor_b;
-    }
 
     if (!addli__check_dims_compatible_elemwise(tensor_a.num_dims,
                                                tensor_a.dims,
@@ -524,7 +514,7 @@ Addli_Tensor_Index addli_sub(Addli_Compute_Context *ctx,
         .parents = { a, b },
         .type = ADDLI_TENSOR_SUB,
         .requires_grad = tensor_a.requires_grad || tensor_b.requires_grad,
-        .num_dims = bigger->num_dims
+        .num_dims = ADDLI_MAX(tensor_a.num_dims, tensor_b.num_dims)
     };
 
     addli__broacast_dim_elemwise(tensor_a.num_dims,
@@ -541,11 +531,6 @@ Addli_Tensor_Index addli_elem_mul(Addli_Compute_Context *ctx,
                                   Addli_Tensor_Index b) {
     Addli_Tensor tensor_a = ctx->graph.items[a];
     Addli_Tensor tensor_b = ctx->graph.items[b];
-    Addli_Tensor *bigger = &tensor_a;
-
-    if (tensor_b.num_dims > tensor_a.num_dims) {
-        bigger = &tensor_b;
-    }
 
     if (!addli__check_dims_compatible_elemwise(tensor_a.num_dims,
                                                tensor_a.dims,
@@ -561,7 +546,7 @@ Addli_Tensor_Index addli_elem_mul(Addli_Compute_Context *ctx,
         .parents = { a, b },
         .type = ADDLI_TENSOR_ELEM_MUL,
         .requires_grad = tensor_a.requires_grad || tensor_b.requires_grad,
-        .num_dims = bigger->num_dims
+        .num_dims = ADDLI_MAX(tensor_a.num_dims, tensor_b.num_dims)
     };
 
     addli__broacast_dim_elemwise(tensor_a.num_dims,
@@ -578,11 +563,6 @@ Addli_Tensor_Index addli_mat_mul(Addli_Compute_Context *ctx,
                                  Addli_Tensor_Index b) {
     Addli_Tensor tensor_a = ctx->graph.items[a];
     Addli_Tensor tensor_b = ctx->graph.items[b];
-    Addli_Tensor *bigger = &tensor_a;
-
-    if (tensor_b.num_dims > tensor_a.num_dims) {
-        bigger = &tensor_b;
-    }
 
     if (!addli__check_dims_compatible_matmul(tensor_a.num_dims,
                                              tensor_a.dims,
@@ -598,7 +578,7 @@ Addli_Tensor_Index addli_mat_mul(Addli_Compute_Context *ctx,
         .parents = { a, b },
         .type = ADDLI_TENSOR_MAT_MUL,
         .requires_grad = tensor_a.requires_grad || tensor_b.requires_grad,
-        .num_dims = bigger->num_dims
+        .num_dims = ADDLI_MAX(tensor_a.num_dims, tensor_b.num_dims)
     };
 
     addli__broacast_dim_matmul(tensor_a.num_dims,
