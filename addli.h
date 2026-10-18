@@ -140,6 +140,11 @@ void addli__broacast_dim_elemwise(Addli_Num_Dim_Int_Type num_dim1,
                                   Addli_Dim_Size dim2[num_dim2],
                                   Addli_Dim_Size result[ADDLI_MAX_NUM_DIMS]);
 
+void addli__calc_strides(Addli_Num_Dim_Int_Type num_dims,
+                         Addli_Dim_Size dims[num_dims],
+                         Addli_Num_Dim_Int_Type result_num_dims,
+                         Addli_Offset result[result_num_dims]);
+
 Addli_Tensor_Index addli_zeros(Addli_Compute_Context *ctx,
                                Addli_Num_Dim_Int_Type num_dims,
                                Addli_Dim_Size dims[num_dims],
@@ -182,8 +187,8 @@ void addli_set_param_value(Addli_Compute_Context *ctx,
                            Addli_Tensor_Index i,
                            Addli_Float *data);
 
-void addli_compute_forward(Addli_Compute_Context *ctx);
-void addli_compute_backward(Addli_Compute_Context *ctx);
+void addli_compute_forward(Addli_Compute_Context *ctx, Addli_Tensor_Index index);
+void addli_compute_backward(Addli_Compute_Context *ctx, Addli_Tensor_Index index);
 
 #endif
 
@@ -727,6 +732,229 @@ void addli_print_graphviz(FILE* file, Addli_Compute_Context ctx) {
     }
 
     fprintf(file, "}");
+
+    ADDLI_FREE(topo_ordering);
+}
+
+void addli_set_param_value(Addli_Compute_Context *ctx,
+                           Addli_Tensor_Index i,
+                           Addli_Float *data) {
+    ADDLI_CHECK_EXPR(
+        if (i >= ctx->graph.pos) ADDLI_PANIC("Out of bounds index for param.");
+    );
+
+    Addli_Tensor t = ctx->graph.items[i];
+
+    ADDLI_CHECK_EXPR(
+        if (t.type != ADDLI_TENSOR_PARAMETER)
+            ADDLI_PANIC("Cannot set non parameter type tensor's data.");
+    );
+
+    Addli_Offset num_items = 1;
+    for (Addli_Num_Dim_Int_Type n = 0; n < t.num_dims; n++) {
+        num_items *= t.dims[n];
+    }
+
+    for (Addli_Offset i = 0; i < num_items; i++) {
+        ctx->param_data.items[t.value + i] = data[i];
+    }
+}
+
+inline void addli__calc_strides(Addli_Num_Dim_Int_Type num_dims,
+                                Addli_Dim_Size dims[num_dims],
+                                Addli_Num_Dim_Int_Type result_num_dims,
+                                Addli_Offset result[result_num_dims]) {
+    Addli_Offset stride = 1;
+    while (num_dims) {
+        result[result_num_dims - 1] = dims[num_dims - 1] == 1? 0 : stride;
+        stride *= dims[num_dims - 1];
+        num_dims--;
+        result_num_dims--;
+    }
+    while (result_num_dims) {
+        result[result_num_dims - 1] = 0;
+        result_num_dims--;
+    }
+}
+
+// TODO: assume compute graph doesn't change most of the time and so save a
+//       'tape' of the work done so that next time this is called we can skip
+//       the setups and switch case checking and go straight to the calculation part
+void addli_compute_forward(Addli_Compute_Context *ctx, Addli_Tensor_Index index) {
+    ADDLI_CHECK_EXPR(
+        if (index >= ctx->graph.pos)
+            ADDLI_PANIC("Index out of bounds for compute forward.");
+    );
+
+    if (index >= ctx->num_ordered) {
+        if (!ctx->topo_ordering) {
+            ctx->topo_ordering = ADDLI_CALLOC(ctx->graph.pos,
+                                              sizeof(Addli_Tensor_Index));
+        }
+        else {
+            ctx->topo_ordering = ADDLI_REALLOC(ctx->topo_ordering,
+                                               ctx->graph.pos * sizeof(Addli_Tensor_Index));
+        }
+        ctx->num_ordered = addli__topo_sort(&ctx->graph, index, ctx->topo_ordering);
+    }
+
+    ctx->op_data.pos = 0;
+
+    for (Addli_Offset i = 0; i < ctx->num_ordered; i++) {
+        Addli_Tensor curr_tensor = ctx->graph.items[ctx->topo_ordering[i]];
+        if (curr_tensor.type == ADDLI_TENSOR_PARAMETER) continue;
+
+        Addli_Offset num_values = 1;
+        for (Addli_Num_Dim_Int_Type n = 0; n < curr_tensor.num_dims; n++) {
+            num_values *= curr_tensor.dims[n];
+        }
+
+        curr_tensor.value = addli__reserve_data(&ctx->op_data, num_values);
+        if (curr_tensor.requires_grad) {
+            curr_tensor.grad = addli__reserve_data(&ctx->op_data, num_values);
+        }
+        ctx->graph.items[ctx->topo_ordering[i]].value = curr_tensor.value;
+        ctx->graph.items[ctx->topo_ordering[i]].grad = curr_tensor.grad;
+
+        switch (curr_tensor.type) {
+            case ADDLI_TENSOR_PARAMETER: {} break;
+            case ADDLI_TENSOR_RELU: {
+            } break;
+            case ADDLI_TENSOR_POW_INT: {
+            } break;
+            case ADDLI_TENSOR_EXP: {
+            } break;
+            case ADDLI_TENSOR_ADD: {
+                Addli_Tensor p1 = ctx->graph.items[curr_tensor.parents[0]];
+                Addli_Tensor p2 = ctx->graph.items[curr_tensor.parents[1]];
+
+                Addli_Offset p1_strides[ADDLI_MAX_NUM_DIMS] = {0};
+                Addli_Offset p2_strides[ADDLI_MAX_NUM_DIMS] = {0};
+
+                addli__calc_strides(p1.num_dims,
+                                    p1.dims,
+                                    curr_tensor.num_dims,
+                                    p1_strides);
+
+                addli__calc_strides(p2.num_dims,
+                                    p2.dims,
+                                    curr_tensor.num_dims,
+                                    p2_strides);
+
+                Addli_Float *p1_data_base = p1.type == ADDLI_TENSOR_PARAMETER?
+                                                  &ctx->param_data.items[p1.value]:
+                                                  &ctx->op_data.items[p1.value];
+                Addli_Float *p2_data_base = p2.type == ADDLI_TENSOR_PARAMETER?
+                                                  &ctx->param_data.items[p2.value]:
+                                                  &ctx->op_data.items[p2.value];
+
+                for (Addli_Offset i = 0; i < num_values; i++) {
+                    Addli_Offset p1_offset = 0;
+                    Addli_Offset p2_offset = 0;
+                    Addli_Offset remainder = i;
+
+                    for (Addli_Num_Dim_Int_Type d = curr_tensor.num_dims; d > 0; d--) {
+                        p1_offset += (remainder % curr_tensor.dims[d - 1]) * p1_strides[d - 1];
+                        p2_offset += (remainder % curr_tensor.dims[d - 1]) * p2_strides[d - 1];
+
+                        remainder /= curr_tensor.dims[d - 1];
+                    }
+
+                    ctx->op_data.items[curr_tensor.value + i] =
+                        p1_data_base[p1_offset] + p2_data_base[p2_offset];
+                }
+            } break;
+            case ADDLI_TENSOR_SUB: {
+                Addli_Tensor p1 = ctx->graph.items[curr_tensor.parents[0]];
+                Addli_Tensor p2 = ctx->graph.items[curr_tensor.parents[1]];
+
+                Addli_Offset p1_strides[ADDLI_MAX_NUM_DIMS] = {0};
+                Addli_Offset p2_strides[ADDLI_MAX_NUM_DIMS] = {0};
+
+                addli__calc_strides(p1.num_dims,
+                                    p1.dims,
+                                    curr_tensor.num_dims,
+                                    p1_strides);
+
+                addli__calc_strides(p2.num_dims,
+                                    p2.dims,
+                                    curr_tensor.num_dims,
+                                    p2_strides);
+
+                Addli_Float *p1_data_base = p1.type == ADDLI_TENSOR_PARAMETER?
+                                                  &ctx->param_data.items[p1.value]:
+                                                  &ctx->op_data.items[p1.value];
+                Addli_Float *p2_data_base = p2.type == ADDLI_TENSOR_PARAMETER?
+                                                  &ctx->param_data.items[p2.value]:
+                                                  &ctx->op_data.items[p2.value];
+
+                for (Addli_Offset i = 0; i < num_values; i++) {
+                    Addli_Offset p1_offset = 0;
+                    Addli_Offset p2_offset = 0;
+                    Addli_Offset remainder = i;
+
+                    for (Addli_Num_Dim_Int_Type d = curr_tensor.num_dims; d > 0; d--) {
+                        p1_offset += (remainder % curr_tensor.dims[d - 1]) * p1_strides[d - 1];
+                        p2_offset += (remainder % curr_tensor.dims[d - 1]) * p2_strides[d - 1];
+
+                        remainder /= curr_tensor.dims[d - 1];
+                    }
+
+                    ctx->op_data.items[curr_tensor.value + i] =
+                        p1_data_base[p1_offset] - p2_data_base[p2_offset];
+                }
+            } break;
+            case ADDLI_TENSOR_ELEM_MUL: {
+                Addli_Tensor p1 = ctx->graph.items[curr_tensor.parents[0]];
+                Addli_Tensor p2 = ctx->graph.items[curr_tensor.parents[1]];
+
+                Addli_Offset p1_strides[ADDLI_MAX_NUM_DIMS] = {0};
+                Addli_Offset p2_strides[ADDLI_MAX_NUM_DIMS] = {0};
+
+                addli__calc_strides(p1.num_dims,
+                                    p1.dims,
+                                    curr_tensor.num_dims,
+                                    p1_strides);
+
+                addli__calc_strides(p2.num_dims,
+                                    p2.dims,
+                                    curr_tensor.num_dims,
+                                    p2_strides);
+
+                Addli_Float *p1_data_base = p1.type == ADDLI_TENSOR_PARAMETER?
+                                                  &ctx->param_data.items[p1.value]:
+                                                  &ctx->op_data.items[p1.value];
+                Addli_Float *p2_data_base = p2.type == ADDLI_TENSOR_PARAMETER?
+                                                  &ctx->param_data.items[p2.value]:
+                                                  &ctx->op_data.items[p2.value];
+
+                for (Addli_Offset i = 0; i < num_values; i++) {
+                    Addli_Offset p1_offset = 0;
+                    Addli_Offset p2_offset = 0;
+                    Addli_Offset remainder = i;
+
+                    for (Addli_Num_Dim_Int_Type d = curr_tensor.num_dims; d > 0; d--) {
+                        p1_offset += (remainder % curr_tensor.dims[d - 1]) * p1_strides[d - 1];
+                        p2_offset += (remainder % curr_tensor.dims[d - 1]) * p2_strides[d - 1];
+
+                        remainder /= curr_tensor.dims[d - 1];
+                    }
+
+                    ctx->op_data.items[curr_tensor.value + i] =
+                        p1_data_base[p1_offset] * p2_data_base[p2_offset];
+                }
+            } break;
+            case ADDLI_TENSOR_MAT_MUL: {
+            } break;
+            default: {
+                ADDLI_PANIC("Unknown or unimplemented tensor operation type.");
+            } break;
+        }
+    }
+}
+
+void addli_compute_backward(Addli_Compute_Context *ctx, Addli_Tensor_Index index) {
+    ADDLI_PANIC("Unimplemented");
 }
 
 #endif
