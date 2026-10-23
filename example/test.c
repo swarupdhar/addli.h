@@ -61,6 +61,9 @@ int main(int argc, char **argv) {
     addli_print_tensor_data(ctx, a_plus_b_elem_mul_b);
     addli_print_tensor_data(ctx, c);
     addli_print_tensor_data(ctx, a_plus_b_elem_mul_b_matmul_c);
+    addli_print_tensor_data(ctx, relu);
+    addli_print_tensor_data(ctx, sq);
+    addli_print_tensor_data(ctx, exp);
 
     addli_print_graphviz(stdout, ctx);
 

@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <math.h>
 
 #define ADDLI_XSTR(a) #a
 #define ADDLI_STR(a) ADDLI_XSTR(a)
@@ -614,7 +615,7 @@ Addli_Tensor_Index addli_pow_int(Addli_Compute_Context *ctx,
     Addli_Tensor pow_int = ctx->graph.items[a];
     pow_int.type = ADDLI_TENSOR_POW_INT;
     pow_int.parents[0] = a;
-    pow_int.parents[1] = pow;
+    pow_int.parents[1] = (Addli_Tensor_Index) pow;
 
     return addli__push_tensor(&ctx->graph, pow_int);
 }
@@ -844,10 +845,52 @@ void addli_compute_forward(Addli_Compute_Context *ctx, Addli_Tensor_Index index)
         switch (curr_tensor.type) {
             case ADDLI_TENSOR_PARAMETER: {} break;
             case ADDLI_TENSOR_RELU: {
+                Addli_Tensor p1 = ctx->graph.items[curr_tensor.parents[0]];
+                Addli_Float *p1_data_base = (p1.type == ADDLI_TENSOR_PARAMETER) ?
+                                            &ctx->param_data.items[p1.value] :
+                                            &ctx->op_data.items[p1.value];
+
+                for (Addli_Offset i = 0; i < num_values; i++) {
+                    ctx->op_data.items[curr_tensor.value + i] = ADDLI_MAX(p1_data_base[i], 0);
+                }
             } break;
             case ADDLI_TENSOR_POW_INT: {
+                Addli_Tensor p1 = ctx->graph.items[curr_tensor.parents[0]];
+
+                Addli_Float *p1_data_base = (p1.type == ADDLI_TENSOR_PARAMETER) ?
+                                            &ctx->param_data.items[p1.value] :
+                                            &ctx->op_data.items[p1.value];
+
+                for (Addli_Offset i = 0; i < num_values; i++) {
+                    int16_t power = (int16_t) curr_tensor.parents[1];
+                    Addli_Float base = p1_data_base[i];
+                    Addli_Float result = 1.0f;
+
+                    if (power < 0) {
+                        base = (1 / base);
+                        power = -power;
+                    }
+
+
+                    while (power > 0) {
+                        if (power & 1) result *= base;
+
+                        base *= base;
+                        power >>= 1;
+                    }
+
+                    ctx->op_data.items[curr_tensor.value + i] = result;
+                }
             } break;
             case ADDLI_TENSOR_EXP: {
+                Addli_Tensor p1 = ctx->graph.items[curr_tensor.parents[0]];
+                Addli_Float *p1_data_base = (p1.type == ADDLI_TENSOR_PARAMETER) ?
+                                            &ctx->param_data.items[p1.value] :
+                                            &ctx->op_data.items[p1.value];
+
+                for (Addli_Offset i = 0; i < num_values; i++) {
+                    ctx->op_data.items[curr_tensor.value + i] = expf(p1_data_base[i]);
+                }
             } break;
             case ADDLI_TENSOR_ADD: {
                 Addli_Tensor p1 = ctx->graph.items[curr_tensor.parents[0]];
