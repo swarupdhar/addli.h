@@ -74,6 +74,9 @@ typedef uint8_t  Addli_Num_Dim_Int_Type;
 #   define ADDLI_MAX_NUM_DIMS 8
 #endif
 
+// TODO: think about packing the Addli_Tensor_Type enum. Currently it is 4
+//       bytes but we can get away with 2 which would make our struct a nice 32
+//       bytes. So, on a 64 byte cache line we will get 2 full ones
 typedef struct {
     Addli_Offset           value;
     Addli_Offset           grad;
@@ -777,6 +780,28 @@ inline void addli__calc_strides(Addli_Num_Dim_Int_Type num_dims,
     }
 }
 
+// TODO: this is naive implementation and possibly wrong come back and redo this and
+//       make sure it's as performant as we can make it while staying machine agnostic
+void addli__perform_matmul(Addli_Offset m,
+                           Addli_Offset n,
+                           Addli_Offset k,
+                           Addli_Float *m1,
+                           Addli_Float *m2,
+                           Addli_Float *out) {
+    for (uint64_t i = 0; i < m * k; i++) { 
+        out[i] = 0.0f;
+    }
+
+    for (Addli_Offset row_m1 = 0; row_m1 < m; row_m1++) {
+        for (Addli_Offset col_m1 = 0; col_m1 < n; col_m1++) {
+            for (Addli_Offset col_m2 = 0; col_m2 < k; col_m2++) {
+                out[row_m1 * k + col_m2] += m1[row_m1 * n + col_m1] * m2[col_m1 * k + col_m2];
+            }
+        }
+    }
+
+}
+
 // TODO: assume compute graph doesn't change most of the time and so save a
 //       'tape' of the work done so that next time this is called we can skip
 //       the setups and switch case checking and go straight to the calculation part
@@ -945,6 +970,65 @@ void addli_compute_forward(Addli_Compute_Context *ctx, Addli_Tensor_Index index)
                 }
             } break;
             case ADDLI_TENSOR_MAT_MUL: {
+                Addli_Tensor p1 = ctx->graph.items[curr_tensor.parents[0]];
+                Addli_Tensor p2 = ctx->graph.items[curr_tensor.parents[1]];
+
+                Addli_Offset p1_strides[ADDLI_MAX_NUM_DIMS] = {0};
+                Addli_Offset p2_strides[ADDLI_MAX_NUM_DIMS] = {0};
+                Addli_Offset output_strides[ADDLI_MAX_NUM_DIMS] = {0};
+
+                addli__calc_strides(p1.num_dims,
+                                    p1.dims,
+                                    curr_tensor.num_dims,
+                                    p1_strides);
+
+                addli__calc_strides(p2.num_dims,
+                                    p2.dims,
+                                    curr_tensor.num_dims,
+                                    p2_strides);
+
+                addli__calc_strides(curr_tensor.num_dims,
+                                    curr_tensor.dims,
+                                    curr_tensor.num_dims,
+                                    output_strides);
+
+                Addli_Offset num_batches = 1;
+
+                for (Addli_Num_Dim_Int_Type d = 0; d < curr_tensor.num_dims - 2; d++) {
+                    num_batches *= curr_tensor.dims[d];
+                }
+
+                Addli_Float *p1_data_base = (p1.type == ADDLI_TENSOR_PARAMETER) ?
+                                            &ctx->param_data.items[p1.value] :
+                                            &ctx->op_data.items[p1.value];
+
+                Addli_Float *p2_data_base = (p2.type == ADDLI_TENSOR_PARAMETER) ?
+                                            &ctx->param_data.items[p2.value] :
+                                            &ctx->op_data.items[p2.value];
+
+                Addli_Float *curr_tensor_data_base = &ctx->op_data.items[curr_tensor.value];
+
+                for (Addli_Offset i = 0; i < num_batches; i++) {
+                    Addli_Offset p1_offset = 0;
+                    Addli_Offset p2_offset = 0;
+                    Addli_Offset output_offset = 0;
+                    Addli_Offset remainder = i;
+
+                    for (Addli_Num_Dim_Int_Type d = curr_tensor.num_dims - 2; d > 0; d--) {
+                        p1_offset += (remainder % curr_tensor.dims[d - 1]) * p1_strides[d - 1];
+                        p2_offset += (remainder % curr_tensor.dims[d - 1]) * p2_strides[d - 1];
+                        output_offset += (remainder % curr_tensor.dims[d - 1]) * output_strides[d - 1];
+
+                        remainder /= curr_tensor.dims[d - 1];
+                    }
+
+                    addli__perform_matmul(p1.dims[p1.num_dims - 2],
+                                          p1.dims[p1.num_dims - 1],
+                                          p2.dims[p2.num_dims - 1],
+                                          &p1_data_base[p1_offset],
+                                          &p2_data_base[p2_offset],
+                                          &curr_tensor_data_base[output_offset]);
+                }
             } break;
             default: {
                 ADDLI_PANIC("Unknown or unimplemented tensor operation type.");
