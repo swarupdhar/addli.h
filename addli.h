@@ -166,9 +166,9 @@ Addli_TID addli_tensor_mul(Addli_Context *ctx,
                            Addli_TID     a,
                            Addli_TID     b);
 
-Addli_TID addli_tensor_mat_mul(Addli_Context *ctx,
-                               Addli_TID     a,
-                               Addli_TID     b);
+Addli_TID addli_tensor_matmul(Addli_Context *ctx,
+                              Addli_TID     a,
+                              Addli_TID     b);
 
 Addli_TID addli_tensor_relu(Addli_Context *ctx,
                             Addli_TID     a);
@@ -550,9 +550,9 @@ static void addli__broadcast_dim_sizes_mat_wise(Addli_Tensor const *const restri
     }
 }
 
-Addli_TID addli_tensor_mat_mul(Addli_Context *ctx,
-                               Addli_TID a,
-                               Addli_TID b) {
+Addli_TID addli_tensor_matmul(Addli_Context *ctx,
+                              Addli_TID a,
+                              Addli_TID b) {
     ADDLI_CHECK(
         if (a >= ctx->graph.pos || b >= ctx->graph.pos) ADDLI_PANIC("Tensor index out of bounds.");
     );
@@ -859,6 +859,8 @@ void addli_tensor_compute(Addli_Context *ctx,
     for (Addli_TID_UInt i = 0; i < ctx->nordered; i++) {
         Addli_TID idx = ctx->topo_ordering[i];
 
+        if (ctx->graph.items[idx].type == ADDLI_TENSOR_PARAMETER) continue;
+
         Addli_USize nelems = 1;
         for (int d = 0; d < ctx->graph.items[idx].ndims; d++) {
             nelems *= ctx->graph.items[idx].sizes[d];
@@ -918,8 +920,8 @@ void addli_tensor_compute(Addli_Context *ctx,
                                               &ctx->op_data.items[t_parent1.value];
 
                 Addli_Float *parent2_values = t_parent2.type == ADDLI_TENSOR_PARAMETER ?
-                                            &ctx->param_data.items[t_parent2.value] :
-                                            &ctx->op_data.items[t_parent2.value];
+                                              &ctx->param_data.items[t_parent2.value] :
+                                              &ctx->op_data.items[t_parent2.value];
 
                 Addli_USize parent1_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
                 Addli_USize parent2_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
@@ -978,11 +980,11 @@ void addli_tensor_compute(Addli_Context *ctx,
                 Addli_Tensor t_parent1 = ctx->graph.items[t_curr.parents[0]];
                 Addli_Tensor t_parent2 = ctx->graph.items[t_curr.parents[1]];
 
-                Addli_Float *parent1_data = t_parent1.type == ADDLI_TENSOR_PARAMETER ?
+                Addli_Float *parent1_values = t_parent1.type == ADDLI_TENSOR_PARAMETER ?
                                             &ctx->param_data.items[t_parent1.value] :
                                             &ctx->op_data.items[t_parent1.value];
 
-                Addli_Float *parent2_data = t_parent2.type == ADDLI_TENSOR_PARAMETER ?
+                Addli_Float *parent2_values = t_parent2.type == ADDLI_TENSOR_PARAMETER ?
                                             &ctx->param_data.items[t_parent2.value] :
                                             &ctx->op_data.items[t_parent2.value];
 
@@ -1027,9 +1029,9 @@ void addli_tensor_compute(Addli_Context *ctx,
                                                    t_parent1.sizes[t_parent1.ndims - 1],
                                                    t_parent2.sizes[t_parent2.ndims - 2],
                                                    t_parent2.sizes[t_parent2.ndims - 1],
-                                                   &parent1_data[p1_linear_coord],
-                                                   &parent2_data[p2_linear_coord],
-                                                   &ctx->op_data.items[batch * result_mat_size]);
+                                                   &parent1_values[p1_linear_coord],
+                                                   &parent2_values[p2_linear_coord],
+                                                   &t_curr_values[batch * result_mat_size]);
 
                     for (int d = t_curr.ndims - 2; d > 0; d--) {
                         global_tensor_coord[d - 1]++;

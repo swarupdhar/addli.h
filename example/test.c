@@ -1,73 +1,62 @@
 #include <stdio.h>
 
 #define ADDLI_IMPLEMENTATION
+#define ADDLI_ENABLE_CHECKS
 #include "../addli.h"
 
-void addli_print_tensor_data(Addli_Compute_Context ctx, Addli_Tensor_Index index) {
-    Addli_Tensor t = ctx.graph.items[index];
 
-    Addli_Offset num_values = 1;
+void print_tensor(Addli_Context *ctx, Addli_TID t_id) {
 
-    printf("<");
-    for (Addli_Num_Dim_Int_Type d = 0; d < t.num_dims; d++) {
-        printf(" %d ", t.dims[d]);
-        if (d == t.num_dims - 1) printf(">\n");
-        else printf(",");
-        num_values *= t.dims[d];
+    Addli_Tensor t = ctx->graph.items[t_id];
+    Addli_USize nelems = 1;
+
+    for (int d = 0; d < t.ndims; d++) {
+        nelems *= t.sizes[d];
     }
 
-    Addli_Float *data_base = t.type == ADDLI_TENSOR_PARAMETER ?
-                             &ctx.param_data.items[t.value] :
-                             &ctx.op_data.items[t.value];
+    printf("t_id = %d, nelems = %d\n", t_id, nelems);
 
-    for (Addli_Offset i = 0; i < num_values; i++) {
-        printf(" %6.2f ", data_base[i]);
+    Addli_Float *value = (t.type == ADDLI_TENSOR_PARAMETER) ?
+                         &ctx->param_data.items[t.value] :
+                         &ctx->op_data.items[t.value];
+
+    printf("Values: @(%d) [", t.value);
+    for (Addli_Offset i = 0; i < nelems; i++) {
+        printf("%f ", value[i]);
     }
-    printf("\n");
+    printf("]\n");
+
+    Addli_Float *grad = (t.type == ADDLI_TENSOR_PARAMETER) ?
+                        &ctx->param_data.items[t.grad] :
+                        &ctx->op_data.items[t.grad];
+
+    printf("Grads: @(%d) [", t.grad);
+    for (Addli_Offset i = 0; i < nelems; i++) {
+        printf("%f ", grad[i]);
+    }
+    printf("]\n\n");
 
 }
 
 
 int main(int argc, char **argv) {
-    printf("sizeof(Addli_Tensor) = %zu\n", sizeof(Addli_Tensor));
-    printf("sizeof(Addli_Tensor_Type) = %zu\n", sizeof(Addli_Tensor_Type));
-    Addli_Compute_Context ctx = { 0 };
+    Addli_Context ctx = { 0 };
 
-    Addli_Tensor_Index a = addli_zeros(&ctx, 2, (Addli_Dim_Size[]) { 1, 5 }, false);
+    Addli_TID a = addli_tensor_ones(&ctx, 3, (Addli_Dim_Size[]) { 4, 1, 2 }, true);
+    Addli_TID b = addli_tensor_zeros(&ctx, 3, (Addli_Dim_Size[]) { 4, 2, 2 }, true);
 
-    Addli_Tensor_Index b = addli_ones(&ctx, 3, (Addli_Dim_Size[]) { 6, 1, 5 }, true);
+    Addli_TID a_plus_b = addli_tensor_add(&ctx, a, b);
 
-    Addli_Tensor_Index a_plus_b = addli_add(&ctx, a, b);
+    Addli_TID c = addli_tensor_ones(&ctx, 3, (Addli_Dim_Size[]) { 1, 2, 3 }, true);
 
-    Addli_Tensor_Index a_plus_b_elem_mul_b = addli_elem_mul(&ctx, a_plus_b, b);
-
-    Addli_Tensor_Index c = addli_zeros(&ctx, 2, (Addli_Dim_Size[]) {5, 2}, true);
-
-    Addli_Tensor_Index a_plus_b_elem_mul_b_matmul_c = addli_mat_mul(&ctx, a_plus_b_elem_mul_b, c);
-
-    Addli_Tensor_Index relu = addli_relu(&ctx, a_plus_b_elem_mul_b_matmul_c);
-
-    Addli_Tensor_Index sq = addli_pow_int(&ctx, relu, (int16_t) 2);
-
-    Addli_Tensor_Index exp = addli_exp(&ctx, sq);
-
-    addli_set_param_value(&ctx, a, (Addli_Float[]) {2.0, 2.0, 2.0, 2.0, 2.0});
-
-    addli_compute_forward(&ctx, exp);
-
-    addli_print_tensor_data(ctx, a);
-    addli_print_tensor_data(ctx, b);
-    addli_print_tensor_data(ctx, a_plus_b);
-    addli_print_tensor_data(ctx, a_plus_b_elem_mul_b);
-    addli_print_tensor_data(ctx, c);
-    addli_print_tensor_data(ctx, a_plus_b_elem_mul_b_matmul_c);
-    addli_print_tensor_data(ctx, relu);
-    addli_print_tensor_data(ctx, sq);
-    addli_print_tensor_data(ctx, exp);
-
-    addli_print_graphviz(stdout, ctx);
+    Addli_TID a_plus_b_mm_c = addli_tensor_matmul(&ctx, a_plus_b, c);
 
 
+    addli_tensor_compute(&ctx, a_plus_b_mm_c);
 
-    return 0;
+    print_tensor(&ctx, a);
+    print_tensor(&ctx, b);
+    print_tensor(&ctx, c);
+    print_tensor(&ctx, a_plus_b);
+    print_tensor(&ctx, a_plus_b_mm_c);
 }
