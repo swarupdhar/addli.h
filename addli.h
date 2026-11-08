@@ -197,6 +197,45 @@ void addli_backward(Addli_Context *ctx);
 
 void addli_print_graphviz(FILE* file, Addli_Context ctx);
 
+static Addli_Context *_g_ctx = NULL;
+
+#define ADDLI_BEGIN(ctx) _g_ctx = (ctx)
+#define ADDLI_END() _g_ctx = NULL
+
+#define ADDLI_ONES(req_grad, ...)                                                                  \
+    addli_tensor_ones(                                                                             \
+        _g_ctx,                                                                                    \
+        (sizeof((Addli_Dim_Size[]){__VA_ARGS__}) / sizeof((Addli_Dim_Size[]){__VA_ARGS__}[0])),    \
+        (Addli_Dim_Size[]){__VA_ARGS__}, \
+        req_grad)
+
+#define ADDLI_ZEROS(req_grad, ...)                                                                 \
+    addli_tensor_zeros(                                                                            \
+        _g_ctx,                                                                                    \
+        (sizeof((Addli_Dim_Size[]){__VA_ARGS__}) / sizeof((Addli_Dim_Size[]){__VA_ARGS__}[0])),    \
+        (Addli_Dim_Size[]){__VA_ARGS__},                                                           \
+        req_grad)
+
+#define ADDLI_SCALAR_ZERO(req_grad) addli_tensor_zeros(_g_ctx, 0, NULL, req_grad)
+#define ADDLI_SCALAR_ONE(req_grad) addli_tensor_ones(_g_ctx, 0, NULL, req_grad)
+
+#define ADDLI_ADD(a, b) addli_tensor_add(_g_ctx, (a), (b))
+#define ADDLI_SUB(a, b) addli_tensor_sub(_g_ctx, (a), (b))
+#define ADDLI_MUL(a, b) addli_tensor_mul(_g_ctx, (a), (b))
+#define ADDLI_MATMUL(a, b) addli_tensor_matmul(_g_ctx, (a), (b))
+#define ADDLI_RELU(a) addli_tensor_relu(_g_ctx, (a))
+#define ADDLI_POW(a, p) addli_tensor_pow(_g_ctx, (a), (p))
+#define ADDLI_EXP(a) addli_tensor_exp(_g_ctx, (a))
+
+#define ADDLI_COMPUTE(a) addli_tensor_compute(_g_ctx, (a))
+
+#define ADDLI_WITH_CTX(ctx, ...)                                               \
+    do {                                                                       \
+        _g_ctx = (ctx);                                                        \
+        __VA_ARGS__                                                            \
+        _g_ctx = NULL;                                                         \
+    } while(0)
+
 #endif
 
 
@@ -396,8 +435,6 @@ Addli_TID addli_tensor_ones(Addli_Context *ctx,
     return addli__push_tensor(&ctx->graph, t);
 }
 
-// TODO: check if we can redo the logic now that we allow for negative numbers
-//       for dimension
 static void addli__broacast_dim_sizes_elem_wise(Addli_Tensor const *const restrict t_a,
                                                 Addli_Tensor const *const restrict t_b,
                                                 Addli_Tensor *const restrict result) {

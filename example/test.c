@@ -51,29 +51,63 @@ void print_tensor(Addli_Context *ctx, Addli_TID t_id, char* label) {
 int main(int argc, char **argv) {
     Addli_Context ctx = { 0 };
 
-    Addli_TID a = addli_tensor_ones(&ctx, ADDLI_SPLAT_DIMS(1, 1, 2), true);
-    Addli_TID b = addli_tensor_zeros(&ctx, ADDLI_SPLAT_DIMS(1, 2, 2), true);
+    ADDLI_BEGIN(&ctx);
+    {
+        Addli_TID a = ADDLI_ONES(true, 1, 1, 2);
+        Addli_TID b = ADDLI_ZEROS(true, 1, 2, 2);
 
-    Addli_TID a_plus_b = addli_tensor_add(&ctx, a, b);
+        Addli_TID a_plus_b = ADDLI_ADD(a, b);
 
-    Addli_TID c = addli_tensor_ones(&ctx, ADDLI_SPLAT_DIMS(1, 2, 3), true);
+        Addli_TID c = ADDLI_ONES(true, 1, 2, 3);
 
-    Addli_TID a_plus_b_mm_c = addli_tensor_matmul(&ctx, a_plus_b, c);
+        Addli_TID a_plus_b_mm_c = ADDLI_MATMUL(a_plus_b, c);
 
-    Addli_TID d = addli_tensor_ones(&ctx, 0, (Addli_Dim_Size[]){0}, false);
+        Addli_TID d = ADDLI_SCALAR_ONE(false);
 
-    Addli_TID plus_d = addli_tensor_add(&ctx, a_plus_b_mm_c, d);
+        Addli_TID plus_d = ADDLI_ADD(a_plus_b_mm_c, d);
 
-    Addli_TID ex = addli_tensor_exp(&ctx, plus_d);
+        Addli_TID ex = ADDLI_EXP(plus_d);
 
-    addli_tensor_compute(&ctx, ex);
+        ADDLI_COMPUTE(ex);
+    }
+    ADDLI_END();
 
-    print_tensor(&ctx, a, "a");
-    print_tensor(&ctx, b, "b");
-    print_tensor(&ctx, c, "c");
-    print_tensor(&ctx, d, "d");
-    print_tensor(&ctx, a_plus_b, "a + b");
-    print_tensor(&ctx, a_plus_b_mm_c, "(a + b) @ c");
-    print_tensor(&ctx, plus_d, "((a + b) @ c) + d");
-    print_tensor(&ctx, ex, "exp(((a + b) @ c) + d)");
+    Addli_Context c2 = {0};
+
+    ADDLI_WITH_CTX(&c2, {
+        Addli_TID a = ADDLI_ONES(true, 1, 1, 2);
+        Addli_TID b = ADDLI_ZEROS(true, 1, 2, 2);
+
+        Addli_TID a_plus_b = ADDLI_ADD(a, b);
+
+        Addli_TID c = ADDLI_ONES(true, 1, 2, 3);
+
+        Addli_TID a_plus_b_mm_c = ADDLI_MATMUL(a_plus_b, c);
+
+        Addli_TID d = ADDLI_SCALAR_ONE(false);
+
+        Addli_TID plus_d = ADDLI_ADD(a_plus_b_mm_c, d);
+
+        Addli_TID ex = ADDLI_EXP(plus_d);
+
+        ADDLI_COMPUTE(ex);
+
+        print_tensor(&c2, a, "a");
+        print_tensor(&c2, b, "b");
+        print_tensor(&c2, c, "c");
+        print_tensor(&c2, d, "d");
+        print_tensor(&c2, a_plus_b, "a + b");
+        print_tensor(&c2, a_plus_b_mm_c, "(a + b) @ c");
+        print_tensor(&c2, plus_d, "((a + b) @ c) + d");
+        print_tensor(&c2, ex, "exp(((a + b) @ c) + d)");
+    });
+
+    // print_tensor(&ctx, a, "a");
+    // print_tensor(&ctx, b, "b");
+    // print_tensor(&ctx, c, "c");
+    // print_tensor(&ctx, d, "d");
+    // print_tensor(&ctx, a_plus_b, "a + b");
+    // print_tensor(&ctx, a_plus_b_mm_c, "(a + b) @ c");
+    // print_tensor(&ctx, plus_d, "((a + b) @ c) + d");
+    // print_tensor(&ctx, ex, "exp(((a + b) @ c) + d)");
 }
