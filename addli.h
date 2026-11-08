@@ -71,7 +71,6 @@ typedef Addli_Offset    Addli_USize;
 typedef uint16_t        Addli_Dim_Size;
 typedef uint16_t        Addli_TID;
 typedef Addli_TID       Addli_TID_UInt;
-typedef int8_t          Addli_ND_Int;
 
 #ifndef ADDLI_MAX_NUM_DIMS
 #   define ADDLI_MAX_NUM_DIMS 8
@@ -89,7 +88,7 @@ typedef struct {
     Addli_TID           parents[2];
     Addli_Tensor_Type   type;
     bool                requires_grad;
-    Addli_ND_Int        ndims;
+    int8_t              ndims;
 } Addli_Tensor;
 
 #ifndef ADDLI_TENSOR_ARRAY_INIT_CAP
@@ -146,12 +145,12 @@ Addli_TID_UInt addli__topo_sort(Addli_Tensor_Array *arr,
                                 Addli_TID          result[arr->pos]);
 
 Addli_TID addli_tensor_zeros(Addli_Context  *ctx,
-                             Addli_ND_Int   ndims,
+                             int8_t         ndims,
                              Addli_Dim_Size sizes[ndims],
                              bool           req_grad);
 
 Addli_TID addli_tensor_ones(Addli_Context  *ctx,
-                            Addli_ND_Int   ndims,
+                            int8_t         ndims,
                             Addli_Dim_Size sizes[ndims],
                             bool           req_grad);
 
@@ -181,7 +180,6 @@ Addli_TID addli_tensor_pow(Addli_Context *ctx,
 Addli_TID addli_tensor_exp(Addli_Context *ctx,
                            Addli_TID     a);
 
-// TODO: finish matmul, matmul_t, t_matmal
 // TODO: implement addli_tensor and addli_tensor_from_data
 // TODO: implement softmax, sigmoid, sum, transpose, reshape operations
 // TODO: implement nn model api
@@ -284,7 +282,7 @@ Addli_TID_UInt addli__topo_sort(Addli_Tensor_Array *arr,
     while (stack_count) {
         t_id = result[arr->pos - stack_count];
 
-        if (visited[index]) {
+        if (visited[t_id]) {
             result[result_idx++] = t_id;
             stack_count--;
             continue;
@@ -315,7 +313,7 @@ Addli_TID_UInt addli__topo_sort(Addli_Tensor_Array *arr,
 }
 
 Addli_TID addli_tensor_zeros(Addli_Context *ctx,
-                             Addli_ND_Int ndims,
+                             int8_t ndims,
                              Addli_Dim_Size sizes[ndims],
                              bool req_grad) {
     ADDLI_CHECK(
@@ -335,7 +333,7 @@ Addli_TID addli_tensor_zeros(Addli_Context *ctx,
     };
 
     Addli_USize nelems = 1;
-    for (Addli_ND_Int d = 0; d < ndims; d++) {
+    for (int d = 0; d < ndims; d++) {
         t.sizes[d] = sizes[d];
         nelems *= sizes[d];
     }
@@ -349,7 +347,7 @@ Addli_TID addli_tensor_zeros(Addli_Context *ctx,
     if (req_grad) {
         t.grad = addli__reserve_float(&ctx->param_data, nelems);
         for (Addli_Offset i = 0; i < nelems; i++) {
-            ctx->param_data[t.grad + i] = 0.0f;
+            ctx->param_data.items[t.grad + i] = 0.0f;
         }
     }
 
@@ -357,7 +355,7 @@ Addli_TID addli_tensor_zeros(Addli_Context *ctx,
 }
 
 Addli_TID addli_tensor_ones(Addli_Context *ctx,
-                            Addli_ND_Int ndims,
+                            int8_t ndims,
                             Addli_Dim_Size sizes[ndims],
                             bool req_grad) {
     ADDLI_CHECK(
@@ -377,7 +375,7 @@ Addli_TID addli_tensor_ones(Addli_Context *ctx,
     };
 
     Addli_USize nelems = 1;
-    for (Addli_NDim_Int d = 0; d < ndims; d++) {
+    for (int d = 0; d < ndims; d++) {
         t.sizes[d] = sizes[d];
         nelems *= sizes[d];
     }
@@ -391,7 +389,7 @@ Addli_TID addli_tensor_ones(Addli_Context *ctx,
     if (req_grad) {
         t.grad = addli__reserve_float(&ctx->param_data, nelems);
         for (Addli_Offset i = 0; i < nelems; i++) {
-            ctx->param_data[t.grad + i] = 0.0f;
+            ctx->param_data.items[t.grad + i] = 0.0f;
         }
     }
 
@@ -403,9 +401,9 @@ Addli_TID addli_tensor_ones(Addli_Context *ctx,
 static void addli__broacast_dim_sizes_elem_wise(Addli_Tensor const *const restrict t_a,
                                                 Addli_Tensor const *const restrict t_b,
                                                 Addli_Tensor *const restrict result) {
-    Addli_NDim_Int d_a = t_a->ndims;
-    Addli_NDim_Int d_b = t_b->ndims;
-    Addli_NDim_Int d_r = ADDLI_MAX(d_a, d_b);
+    int d_a = t_a->ndims;
+    int d_b = t_b->ndims;
+    int d_r = ADDLI_MAX(d_a, d_b);
     result->ndims = d_r;
 
     while (d_a && d_b) {
@@ -508,16 +506,16 @@ Addli_TID addli_tensor_mul(Addli_Context *ctx,
     return addli__push_tensor(&ctx->graph, t_mul);
 }
 
-static void addli__broadcast_dim_sizes_mat_wise(const Addli_Tensor *const restrict t_a,
-                                                const Addli_Tensor *const restrict t_b,
+static void addli__broadcast_dim_sizes_mat_wise(Addli_Tensor const *const restrict t_a,
+                                                Addli_Tensor const *const restrict t_b,
                                                 Addli_Tensor *const restrict result) {
-    Addli_ND_Int d_a = t_a->ndims;
-    Addli_ND_Int d_b = t_b->ndims;
-    Addli_ND_Int d_r = ADDLI_MAX(d_a, d_b); 
+    int d_a = t_a->ndims;
+    int d_b = t_b->ndims;
+    int d_r = ADDLI_MAX(d_a, d_b); 
     result->ndims = d_r;
 
     ADDLI_CHECK(
-        if (t_a->sizes[d_a - 1] != t_b->sizes[t_b - 2]) ADDLI_PANIC("Incompatible matrix sizes");
+        if (t_a->sizes[d_a - 1] != t_b->sizes[d_b - 2]) ADDLI_PANIC("Incompatible matrix sizes");
     );
 
     result->sizes[d_r - 2] = t_a->sizes[d_a - 2];
@@ -600,7 +598,7 @@ Addli_TID addli_tensor_relu(Addli_Context *ctx,
         .ndims = t_a.ndims
     };
 
-    for (Addli_NDims d = 0; d < t_a.ndims; d++) {
+    for (int d = 0; d < t_a.ndims; d++) {
         t_relu.sizes[d] = t_a.sizes[d];
     }
 
@@ -626,7 +624,7 @@ Addli_TID addli_tensor_pow(Addli_Context *ctx,
         .ndims = t_a.ndims
     };
 
-    for (Addli_NDims d = 0; d < t_a.ndims; d++) {
+    for (int d = 0; d < t_a.ndims; d++) {
         t_pow.sizes[d] = t_a.sizes[d];
     }
 
@@ -651,7 +649,7 @@ Addli_TID addli_tensor_exp(Addli_Context *ctx,
         .ndims = t_a.ndims
     };
 
-    for (Addli_NDims d = 0; d < t_a.ndims; d++) {
+    for (int d = 0; d < t_a.ndims; d++) {
         t_exp.sizes[d] = t_a.sizes[d];
     }
 
@@ -673,7 +671,7 @@ void addli_set_param_value(Addli_Context *ctx,
     );
 
     Addli_USize nelems = 1;
-    for (Addli_NDim d = 0; d < t.ndims; d++) {
+    for (int d = 0; d < t.ndims; d++) {
         nelems *= t.sizes[d];
     }
 
@@ -682,19 +680,19 @@ void addli_set_param_value(Addli_Context *ctx,
     }
 }
 
-static inline void addli__compute_relu_on_slice(Addli_USize ndata,
-                                                Addli_Float const *const restrict values[ndata],
-                                                Addli_Float *const restrict result[ndata]) {
-    for (Addli_Offset i = 0; i < ndata; i++) {
+static inline void addli__compute_relu_on_slice(Addli_USize n,
+                                                const Addli_Float values[restrict static n],
+                                                Addli_Float result[restrict static n]) {
+    for (Addli_Offset i = 0; i < n; i++) {
         result[i] = ADDLI_MAX(0, values[i]);
     }
 }
 
-static inline void addli__backward_relu_on_slice(Addli_USize ndata,
-                                                 Addli_Float const *const restrict in_grads[ndata],
-                                                 Addli_Float const *const restrict values[ndata],
-                                                 Addli_Float *const restrict result[ndata]) {
-    for (Addli_Offset i = 0; i < ndata; i++) {
+static inline void addli__backward_relu_on_slice(Addli_USize n,
+                                                 const Addli_Float in_grads[restrict static n],
+                                                 const Addli_Float values[restrict static n],
+                                                 Addli_Float result[restrict static n]) {
+    for (Addli_Offset i = 0; i < n; i++) {
         result[i] += values[i] > 0 ?
                      in_grads[i] :
                      0;
@@ -702,28 +700,27 @@ static inline void addli__backward_relu_on_slice(Addli_USize ndata,
 }
 
 // TODO: let's do our own exp implementation
-static inline void addli__compute_exp_on_slice(Addli_USize ndata,
-                                               Addli_Float const *const restrict values[ndata],
-                                               Addli_Float *const restrict result[ndata]) {
-    for (Addli_Offset i = 0; i < ndata; i++) {
+static inline void addli__compute_exp_on_slice(Addli_USize n,
+                                               const Addli_Float values[restrict static n],
+                                               Addli_Float result[restrict static n]) {
+    for (Addli_Offset i = 0; i < n; i++) {
         result[i] = expf(values[i]);
     }
 }
 
-static inline void addli__backward_exp_on_slice(Addli_USize ndata,
-                                                Addli_Float const *const restrict in_grad[ndata],
-                                                Addli_Float const *const restrict values[ndata],
-                                                Addli_Float *const restrict result[ndata]) {
-
-    for (Addli_Offset i = 0; i < ndata; i++) {
+static inline void addli__backward_exp_on_slice(Addli_USize n,
+                                                const Addli_Float in_grads[restrict static n],
+                                                const Addli_Float values[restrict static n],
+                                                Addli_Float result[restrict static n]) {
+    for (Addli_Offset i = 0; i < n; i++) {
         result[i] += in_grads[i] * values[i];
     }
 }
 
 static inline void addli__compute_pow_on_slice(Addli_USize n,
-                                               Addli_Float const *const restrict values[n],
+                                               Addli_Float values[restrict static n],
                                                int16_t exponent,
-                                               Addli_Float *const restrict result[n]) {
+                                               Addli_Float result[restrict static n]) {
     for (Addli_Offset i = 0; i < n; i++) {
         int16_t power = exponent;
         Addli_Float base = values[i];
@@ -745,13 +742,13 @@ static inline void addli__compute_pow_on_slice(Addli_USize n,
     }
 }
 
-static inline void addli__backward_pow_on_slice(Addli_USize ndata,
-                                                Addli_Float const *const restrict in_grad[ndata],
-                                                Addli_Float const *const restrict values[ndata],
-                                                Addli_Float const *const restrict bases[ndata],
+static inline void addli__backward_pow_on_slice(Addli_USize n,
+                                                const Addli_Float in_grads[restrict static n],
+                                                const Addli_Float values[restrict static n],
+                                                const Addli_Float bases[restrict static n],
                                                 int16_t exponent,
-                                                Addli_Float *const restrict result[ndata]) {
-    for (Addli_Offset i = 0; i < ndata; i++) {
+                                                Addli_Float result[restrict static n]) {
+    for (Addli_Offset i = 0; i < n; i++) {
         result[i] = in_grads[i] * exponent * (values[i] / bases[i]);
     }
 }
@@ -816,8 +813,8 @@ static inline void addli__compute_t_matmul_on_slice(Addli_Dim_Size A_nrows,
                                                     Addli_Dim_Size A_ncols,
                                                     Addli_Dim_Size B_nrows,
                                                     Addli_Dim_Size B_ncols,
-                                                    Addli_Float const *const restrict A_data,
-                                                    Addli_Float const *const restrict B_data,
+                                                    const Addli_Float *const restrict A_vals,
+                                                    const Addli_Float *const restrict B_vals,
                                                     Addli_Float *const restrict result) {
     for (Addli_Offset i = 0; i < A_ncols * B_ncols; i++) {
         result[i] = 0.0f;
@@ -863,7 +860,7 @@ void addli_tensor_compute(Addli_Context *ctx,
         Addli_TID idx = ctx->topo_ordering[i];
 
         Addli_USize nelems = 1;
-        for (Addli_ND_Int d = 0; d < ctx->graph.items[idx].ndims; d++) {
+        for (int d = 0; d < ctx->graph.items[idx].ndims; d++) {
             nelems *= ctx->graph.items[idx].sizes[d];
         }
 
@@ -892,18 +889,18 @@ void addli_tensor_compute(Addli_Context *ctx,
                                              &ctx->op_data.items[t_parent.value];
 
                 if (ctx->graph.items[idx].type == ADDLI_TENSOR_RELU) {
-                    addli__compute_relu_on_slice(num_elems,
+                    addli__compute_relu_on_slice(nelems,
                                                  parent_values,
                                                  t_curr_values);
                 }
                 else if (ctx->graph.items[idx].type == ADDLI_TENSOR_EXP) {
-                    addli__compute_exp_on_slice(num_elems,
+                    addli__compute_exp_on_slice(nelems,
                                                 parent_values,
                                                 t_curr_values);
                 }
                 else if (ctx->graph.items[idx].type == ADDLI_TENSOR_POW) {
                     int16_t exponent = (int16_t) ctx->graph.items[idx].parents[1];
-                    addli__compute_pow_on_slice(num_elems,
+                    addli__compute_pow_on_slice(nelems,
                                                 parent_values,
                                                 exponent,
                                                 t_curr_values);
@@ -930,7 +927,7 @@ void addli_tensor_compute(Addli_Context *ctx,
                 Addli_USize p1_accum_stride = 1;
                 Addli_USize p2_accum_stride = 1;
 
-                for (Addli_NDims d = t_curr.ndims; d > 0; d--) {
+                for (int d = t_curr.ndims; d > 0; d--) {
                     Addli_Offset p1_offset = d - (t_curr.ndims - t_parent1.ndims) - 1;
                     Addli_Offset p2_offset = d - (t_curr.ndims - t_parent2.ndims) - 1;
 
@@ -950,9 +947,9 @@ void addli_tensor_compute(Addli_Context *ctx,
                     Addli_Offset p1_linear_coord = 0;
                     Addli_Offset p2_linear_coord = 0;
 
-                    for (Addli_ND_Int d = t_curr.ndims; d > 0; d--) {
-                        p1_linear_coord += p1_strides[d - 1] * global_tensor_coord[d - 1];
-                        p2_linear_coord += p2_strides[d - 1] * global_tensor_coord[d - 1];
+                    for (int d = t_curr.ndims; d > 0; d--) {
+                        p1_linear_coord += parent1_strides[d - 1] * global_tensor_coord[d - 1];
+                        p2_linear_coord += parent2_strides[d - 1] * global_tensor_coord[d - 1];
                     }
 
                     if (t_curr.type == ADDLI_TENSOR_ADD) {
@@ -968,7 +965,7 @@ void addli_tensor_compute(Addli_Context *ctx,
                                                   parent2_values[p2_linear_coord];
                     }
 
-                    for (Addli_ND_Int d = t_curr.ndims; d > 0; d--) {
+                    for (int d = t_curr.ndims; d > 0; d--) {
                         global_tensor_coord[d - 1]++;
                         if (global_tensor_coord[d - 1] < t_curr.sizes[d - 1]) break;
 
@@ -994,7 +991,7 @@ void addli_tensor_compute(Addli_Context *ctx,
 
                 Addli_USize p1_accum_stride = 1;
                 Addli_USize p2_accum_stride = 1;
-                for (Addli_NDims d = t_curr.ndims; d > 0; d--) {
+                for (int d = t_curr.ndims; d > 0; d--) {
                     Addli_Offset p1_offset = d - (t_curr.ndims - t_parent1.ndims) - 1;
                     Addli_Offset p2_offset = d - (t_curr.ndims - t_parent2.ndims) - 1;
 
@@ -1006,7 +1003,7 @@ void addli_tensor_compute(Addli_Context *ctx,
                 }
 
                 Addli_USize num_batches = 1;
-                for (Addli_ND_Int d = 0; d < t_curr.ndims - 2; d++) {
+                for (int d = 0; d < t_curr.ndims - 2; d++) {
                     num_batches *= t_curr.sizes[d];
                 }
 
@@ -1021,20 +1018,20 @@ void addli_tensor_compute(Addli_Context *ctx,
                     Addli_Offset p1_linear_coord = 0;
                     Addli_Offset p2_linear_coord = 0;
 
-                    for (Addli_ND_Int d = t_curr.ndims - 2; d > 0; d--) {
-                        p1_linear_coord += p1_strides[d - 1] * global_tensor_coord[d - 1];
-                        p2_linear_coord += p2_strides[d - 1] * global_tensor_coord[d - 1];
+                    for (int d = t_curr.ndims - 2; d > 0; d--) {
+                        p1_linear_coord += parent1_strides[d - 1] * global_tensor_coord[d - 1];
+                        p2_linear_coord += parent2_strides[d - 1] * global_tensor_coord[d - 1];
                     }
 
-                    addli__compute_mat_mul_on_slice(t_parent1.sizes[t_parent1.ndims - 2],
-                                                    t_parent1.sizes[t_parent1.ndims - 1],
-                                                    t_parent2.sizes[t_parent2.ndims - 2],
-                                                    t_parent2.sizes[t_parent2.ndims - 1],
-                                                    &parent1_data[p1_linear_coord],
-                                                    &parent2_data[p2_linear_coord],
-                                                    &ctx->op_data.items[batch * result_mat_size]);
+                    addli__compute_matmul_on_slice(t_parent1.sizes[t_parent1.ndims - 2],
+                                                   t_parent1.sizes[t_parent1.ndims - 1],
+                                                   t_parent2.sizes[t_parent2.ndims - 2],
+                                                   t_parent2.sizes[t_parent2.ndims - 1],
+                                                   &parent1_data[p1_linear_coord],
+                                                   &parent2_data[p2_linear_coord],
+                                                   &ctx->op_data.items[batch * result_mat_size]);
 
-                    for (Addli_ND_Int d = t_curr.ndims - 2; d > 0; d--) {
+                    for (int d = t_curr.ndims - 2; d > 0; d--) {
                         global_tensor_coord[d - 1]++;
                         if (global_tensor_coord[d - 1] < t_curr.sizes[d - 1]) break;
 
@@ -1078,7 +1075,7 @@ void addli_backward(Addli_Context *ctx) {
         Addli_Float *t_curr_grad = &ctx->op_data.items[t_curr.grad];
 
         Addli_USize nelems = 1;
-        for (Addli_ND_Int d = 0; d < t_curr.ndims; d++) {
+        for (int d = 0; d < t_curr.ndims; d++) {
             nelems *= t_curr.sizes[d];
         }
 
@@ -1111,12 +1108,12 @@ void addli_backward(Addli_Context *ctx) {
                                                  parent_grads);
                 }
                 else if (t_curr.type == ADDLI_TENSOR_POW) {
-                    int16_t exponent = (int16_t) ctx->graph.items[idx].parents[1];
+                    int16_t exponent = (int16_t) ctx->graph.items[t_id].parents[1];
                     addli__backward_pow_on_slice(nelems,
                                                  t_curr_grad,
                                                  t_curr_values,
-                                                 exponent,
                                                  parent_values,
+                                                 exponent,
                                                  parent_grads);
                 }
             } break;
@@ -1151,7 +1148,7 @@ void addli_backward(Addli_Context *ctx) {
                 Addli_USize p1_accum_stride = 1;
                 Addli_USize p2_accum_stride = 1;
 
-                for (Addli_ND_Int d = t_curr.ndims; d > 0; d--) {
+                for (int d = t_curr.ndims; d > 0; d--) {
                     Addli_Offset p1_offset = d - (t_curr.ndims - t_parent1.ndims) - 1;
                     Addli_Offset p2_offset = d - (t_curr.ndims - t_parent2.ndims) - 1;
 
@@ -1164,16 +1161,16 @@ void addli_backward(Addli_Context *ctx) {
 
                 Addli_Dim_Size global_tensor_coord[ADDLI_MAX_NUM_DIMS] = { 0 };
 
-                for (Addli_Offset elem_idx = 0; elem_idx < num_elems; elem_idx++) {
+                for (Addli_Offset elem_idx = 0; elem_idx < nelems; elem_idx++) {
                     // TODO: doing the naive thing, I think we can do a slight
                     //       optimization for calculating the offsets as a
                     //       running sum
                     Addli_Offset p1_linear_coord = 0;
                     Addli_Offset p2_linear_coord = 0;
 
-                    for (Addli_ND_Int d = t_curr.ndims; d > 0; d--) {
-                        p1_linear_coord += p1_strides[d - 1] * global_tensor_coord[d - 1];
-                        p2_linear_coord += p2_strides[d - 1] * global_tensor_coord[d - 1];
+                    for (int d = t_curr.ndims; d > 0; d--) {
+                        p1_linear_coord += parent1_strides[d - 1] * global_tensor_coord[d - 1];
+                        p2_linear_coord += parent2_strides[d - 1] * global_tensor_coord[d - 1];
                     }
 
                     if (t_curr.type == ADDLI_TENSOR_ADD) {
@@ -1203,7 +1200,7 @@ void addli_backward(Addli_Context *ctx) {
                         }
                     }
 
-                    for (Addli_ND_Int d = t_curr.ndims; d > 0; d--) {
+                    for (int d = t_curr.ndims; d > 0; d--) {
                         global_tensor_coord[d - 1]++;
                         if (global_tensor_coord[d - 1] < t_curr.sizes[d - 1]) break;
 
@@ -1239,7 +1236,7 @@ void addli_backward(Addli_Context *ctx) {
 
                 Addli_Offset p1_accum_stride = 1;
                 Addli_Offset p2_accum_stride = 1;
-                for (Addli_ND_Int d = t_curr.ndims; d > 0; d--) {
+                for (int d = t_curr.ndims; d > 0; d--) {
                     Addli_Offset p1_offset = d - (t_curr.ndims - t_parent1.ndims) - 1;
                     Addli_Offset p2_offset = d - (t_curr.ndims - t_parent2.ndims) - 1;
 
@@ -1251,7 +1248,7 @@ void addli_backward(Addli_Context *ctx) {
                 }
 
                 Addli_Offset num_batches = 1;
-                for (Addli_ND_Int d = 0; d < t_curr.ndims - 2; d++) {
+                for (int d = 0; d < t_curr.ndims - 2; d++) {
                     num_batches *= t_curr.sizes[d];
                 }
 
@@ -1267,11 +1264,11 @@ void addli_backward(Addli_Context *ctx) {
                                           t_parent2.sizes[t_parent2.ndims - 1];
 
                 Addli_Offset scratch_idx = addli__reserve_float(
-                    ctx->op_data,
+                    &ctx->op_data,
                     ADDLI_MAX(p1_mat_size, p2_mat_size)
                 );
 
-                Addli_Float *scratch_buff = ctx->op_data.items[scratch_idx];
+                Addli_Float *scratch_buff = &ctx->op_data.items[scratch_idx];
 
                 for (Addli_Offset batch = 0; batch < num_batches; batch++) {
                     // TODO: doing the naive thing, I think we can do a slight
@@ -1280,9 +1277,9 @@ void addli_backward(Addli_Context *ctx) {
                     Addli_Offset p1_linear_coord = 0;
                     Addli_Offset p2_linear_coord = 0;
 
-                    for (Addli_NDims d = t_curr.ndims - 2; d > 0; d--) {
-                        p1_linear_coord += p1_strides[d - 1] * global_tensor_coord[d - 1];
-                        p2_linear_coord += p2_strides[d - 1] * global_tensor_coord[d - 1];
+                    for (int d = t_curr.ndims - 2; d > 0; d--) {
+                        p1_linear_coord += parent1_strides[d - 1] * global_tensor_coord[d - 1];
+                        p2_linear_coord += parent2_strides[d - 1] * global_tensor_coord[d - 1];
                     }
 
                     if (t_parent1.requires_grad) {
@@ -1290,8 +1287,8 @@ void addli_backward(Addli_Context *ctx) {
                                                          t_curr.sizes[t_curr.ndims - 1],
                                                          t_parent2.sizes[t_parent2.ndims - 2],
                                                          t_parent2.sizes[t_parent2.ndims - 1],
-                                                         t_curr_grad[batch * result_mat_size],
-                                                         parent2_grads[p2_linear_coord],
+                                                         &t_curr_grad[batch * result_mat_size],
+                                                         &parent2_grads[p2_linear_coord],
                                                          scratch_buff);
 
                         for (Addli_Offset temp = 0; temp < p1_mat_size; temp++) {
@@ -1306,8 +1303,8 @@ void addli_backward(Addli_Context *ctx) {
                                                          t_parent1.sizes[t_parent1.ndims - 1],
                                                          t_curr.sizes[t_curr.ndims - 2],
                                                          t_curr.sizes[t_curr.ndims - 1],
-                                                         parent1_values[p1_linear_coord],
-                                                         t_curr_grad[batch * result_mat_size],
+                                                         &parent1_values[p1_linear_coord],
+                                                         &t_curr_grad[batch * result_mat_size],
                                                          scratch_buff);
 
                         for (Addli_Offset temp = 0; temp < p2_mat_size; temp++) {
@@ -1316,7 +1313,7 @@ void addli_backward(Addli_Context *ctx) {
 
                     }
 
-                    for (Addli_ND_Int d = t_curr.ndims - 2; d > 0; d--) {
+                    for (int d = t_curr.ndims - 2; d > 0; d--) {
                         global_tensor_coord[d - 1]++;
                         if (global_tensor_coord[d - 1] < t_curr.sizes[d - 1]) break;
 
@@ -1335,114 +1332,8 @@ void addli_backward(Addli_Context *ctx) {
 
 }
 
-void addli_print_graphviz(FILE* file, Addli_Compute_Context ctx) {
-
-    Addli_TID *topo_ordering = (Addli_TID*) ADDLI_CALLOC(ctx.graph.pos,
-                                                                           sizeof(Addli_TID));
-    Addli_TID n = addli__topo_sort(&ctx.graph, ctx.graph.pos - 1, topo_ordering);
-
-    fprintf(file, "digraph addli_graph {\n");
-    for (Addli_TID i = 0; i < n; i++) {
-        Addli_Tensor t = ctx.graph.items[topo_ordering[i]];
-        switch (t.type) {
-            case ADDLI_TENSOR_PARAMETER: {
-                fprintf(file,
-                        "  Node_%d[label=\"#%d:Parameter",
-                        topo_ordering[i],
-                        topo_ordering[i]);
-                fprintf(file, "<");
-                for (Addli_Num_Dim_Int_Type i = 0; i < t.num_dims; i++) {
-                    fprintf(file, "%d", t.sizes[i]);
-                    if (i == t.num_dims - 1)
-                        fprintf(file, ">");
-                    else
-                        fprintf(file, ",");
-                }
-                fprintf(file, "\", shape=\"box\"];\n");
-            } break;
-            case ADDLI_TENSOR_ADD: {
-                fprintf(file,
-                    "  Node_%d[label=\"#%d:Add(#%d, #%d)\", shape=\"oval\"];\n",
-                    topo_ordering[i],
-                    topo_ordering[i],
-                    t.parents[0],
-                    t.parents[1]);
-            } break;
-            case ADDLI_TENSOR_SUB: {
-                fprintf(file,
-                    "  Node_%d[label=\"#%d:Sub(#%d, #%d)\", shape=\"oval\"];\n",
-                    topo_ordering[i],
-                    topo_ordering[i],
-                    t.parents[0],
-                    t.parents[1]);
-            } break;
-            case ADDLI_TENSOR_ELEM_MUL: {
-                fprintf(file,
-                    "  Node_%d[label=\"#%d:Hadamard(#%d, #%d)\", shape=\"oval\"];\n",
-                    topo_ordering[i],
-                    topo_ordering[i],
-                    t.parents[0],
-                    t.parents[1]);
-            } break;
-            case ADDLI_TENSOR_MAT_MUL: {
-                fprintf(file,
-                    "  Node_%d[label=\"#%d:Matmul(#%d, #%d)\", shape=\"oval\"];\n",
-                    topo_ordering[i],
-                    topo_ordering[i],
-                    t.parents[0],
-                    t.parents[1]);
-            } break;
-            case ADDLI_TENSOR_RELU: {
-                fprintf(file,
-                    "  Node_%d[label=\"#%d:Relu(#%d)\", shape=\"oval\"];\n",
-                    topo_ordering[i],
-                    topo_ordering[i],
-                    t.parents[0]);
-            } break;
-            case ADDLI_TENSOR_POW_INT: {
-                fprintf(file,
-                    "  Node_%d[label=\"#%d:IntPow(#%d, %d)\", shape=\"oval\"];\n",
-                    topo_ordering[i],
-                    topo_ordering[i],
-                    t.parents[0],
-                    t.parents[1]);
-            } break;
-            case ADDLI_TENSOR_EXP: {
-                fprintf(file,
-                    "  Node_%d[label=\"#%d:Exp(#%d)\", shape=\"oval\"];\n",
-                    topo_ordering[i],
-                    topo_ordering[i],
-                    t.parents[0]);
-            } break;
-            default: {
-                fprintf(file,
-                        "  Node_%d[label=\"%s\", shape=\"oval\"];\n",
-                        topo_ordering[i],
-                        ADDLI_TENSOR_TYPE_AS_STR[t.type]);
-            } break;
-        }
-    }
-
-    for (Addli_TID i = 0; i < n; i++) {
-        Addli_TID reversed = n - i - 1;
-        Addli_Tensor t = ctx.graph.items[topo_ordering[reversed]];
-        if (t.type != ADDLI_TENSOR_PARAMETER) {
-            fprintf(file,
-                    "  Node_%d -> Node_%d;\n",
-                    t.parents[0],
-                    topo_ordering[reversed]);
-            if (ADDLI_TENSOR_HAS_SECOND_PARENT(t.type)) {
-            fprintf(file,
-                    "  Node_%d -> Node_%d;\n",
-                    t.parents[1],
-                    topo_ordering[reversed]);
-            }
-        }
-    }
-
-    fprintf(file, "}");
-
-    ADDLI_FREE(topo_ordering);
+void addli_print_graphviz(FILE* file, Addli_Context ctx) {
+    ADDLI_PANIC("todo");
 }
 
 #endif
