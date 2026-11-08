@@ -145,12 +145,12 @@ Addli_TID_UInt addli__topo_sort(Addli_Tensor_Array *arr,
                                 Addli_TID          result[arr->pos]);
 
 Addli_TID addli_tensor_zeros(Addli_Context  *ctx,
-                             int8_t         ndims,
+                             int            ndims,
                              Addli_Dim_Size sizes[ndims],
                              bool           req_grad);
 
 Addli_TID addli_tensor_ones(Addli_Context  *ctx,
-                            int8_t         ndims,
+                            int            ndims,
                             Addli_Dim_Size sizes[ndims],
                             bool           req_grad);
 
@@ -352,7 +352,7 @@ Addli_TID_UInt addli__topo_sort(Addli_Tensor_Array *arr,
 }
 
 Addli_TID addli_tensor_zeros(Addli_Context *ctx,
-                             int8_t ndims,
+                             int ndims,
                              Addli_Dim_Size sizes[ndims],
                              bool req_grad) {
     ADDLI_CHECK(
@@ -394,7 +394,7 @@ Addli_TID addli_tensor_zeros(Addli_Context *ctx,
 }
 
 Addli_TID addli_tensor_ones(Addli_Context *ctx,
-                            int8_t ndims,
+                            int ndims,
                             Addli_Dim_Size sizes[ndims],
                             bool req_grad) {
     ADDLI_CHECK(
