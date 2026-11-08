@@ -680,6 +680,34 @@ void addli_set_param_value(Addli_Context *ctx,
     }
 }
 
+static inline void addli__calc_strides(int ndims,
+                                       Addli_Dim_Size sizes[restrict static ndims],
+                                       int result_ndims,
+                                       Addli_USize result[restrict static result_ndims]) {
+    ADDLI_CHECK(
+        if (ndims > ADDLI_MAX_NUM_DIMS || result_ndims > ADDLI_MAX_NUM_DIMS)
+            ADDLI_PANIC("Cannot have tensors with dimension greater than" ADDLI_STR(ADDLI_MAX_NUM_DIMS));
+    );
+
+    if (result_ndims == 0) return;
+
+    Addli_USize accum_stride = 1;
+
+    while (ndims) {
+        result[result_ndims - 1] = sizes[ndims - 1] == 1 || sizes[ndims - 1] == 0?
+                                   0 :
+                                   accum_stride;
+        accum_stride *= sizes[ndims - 1];
+        ndims --;
+        result_ndims --;
+    }
+
+    while (result_ndims) {
+        result[result_ndims - 1] = 0;
+        result_ndims --;
+    }
+}
+
 static inline void addli__compute_relu_on_slice(Addli_USize n,
                                                 const Addli_Float values[restrict static n],
                                                 Addli_Float result[restrict static n]) {
@@ -890,17 +918,17 @@ void addli_tensor_compute(Addli_Context *ctx,
                                              &ctx->param_data.items[t_parent.value] :
                                              &ctx->op_data.items[t_parent.value];
 
-                if (ctx->graph.items[idx].type == ADDLI_TENSOR_RELU) {
+                if (t_curr.type == ADDLI_TENSOR_RELU) {
                     addli__compute_relu_on_slice(nelems,
                                                  parent_values,
                                                  t_curr_values);
                 }
-                else if (ctx->graph.items[idx].type == ADDLI_TENSOR_EXP) {
+                else if (t_curr.type == ADDLI_TENSOR_EXP) {
                     addli__compute_exp_on_slice(nelems,
                                                 parent_values,
                                                 t_curr_values);
                 }
-                else if (ctx->graph.items[idx].type == ADDLI_TENSOR_POW) {
+                else if (t_curr.type == ADDLI_TENSOR_POW) {
                     int16_t exponent = (int16_t) ctx->graph.items[idx].parents[1];
                     addli__compute_pow_on_slice(nelems,
                                                 parent_values,
@@ -926,19 +954,8 @@ void addli_tensor_compute(Addli_Context *ctx,
                 Addli_USize parent1_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
                 Addli_USize parent2_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
 
-                Addli_USize p1_accum_stride = 1;
-                Addli_USize p2_accum_stride = 1;
-
-                for (int d = t_curr.ndims; d > 0; d--) {
-                    Addli_Offset p1_offset = d - (t_curr.ndims - t_parent1.ndims) - 1;
-                    Addli_Offset p2_offset = d - (t_curr.ndims - t_parent2.ndims) - 1;
-
-                    parent1_strides[d - 1] = t_parent1.sizes[p1_offset] == 1 ? 0 : p1_accum_stride;
-                    parent2_strides[d - 1] = t_parent2.sizes[p2_offset] == 1 ? 0 : p2_accum_stride;
-
-                    p1_accum_stride *= t_parent1.sizes[p1_offset];
-                    p2_accum_stride *= t_parent2.sizes[p2_offset];
-                }
+                addli__calc_strides(t_parent1.ndims, t_parent1.sizes, t_curr.ndims, parent1_strides);
+                addli__calc_strides(t_parent2.ndims, t_parent2.sizes, t_curr.ndims, parent2_strides);
 
                 Addli_Dim_Size global_tensor_coord[ADDLI_MAX_NUM_DIMS] = { 0 };
 
@@ -991,18 +1008,8 @@ void addli_tensor_compute(Addli_Context *ctx,
                 Addli_Offset parent1_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
                 Addli_Offset parent2_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
 
-                Addli_USize p1_accum_stride = 1;
-                Addli_USize p2_accum_stride = 1;
-                for (int d = t_curr.ndims; d > 0; d--) {
-                    Addli_Offset p1_offset = d - (t_curr.ndims - t_parent1.ndims) - 1;
-                    Addli_Offset p2_offset = d - (t_curr.ndims - t_parent2.ndims) - 1;
-
-                    parent1_strides[d - 1] = t_parent1.sizes[p1_offset] == 1 ? 0 : p1_accum_stride;
-                    parent2_strides[d - 1] = t_parent2.sizes[p2_offset] == 1 ? 0 : p2_accum_stride;
-
-                    p1_accum_stride *= t_parent1.sizes[p1_offset];
-                    p2_accum_stride *= t_parent2.sizes[p2_offset];
-                }
+                addli__calc_strides(t_parent1.ndims, t_parent1.sizes, t_curr.ndims, parent1_strides);
+                addli__calc_strides(t_parent2.ndims, t_parent2.sizes, t_curr.ndims, parent2_strides);
 
                 Addli_USize num_batches = 1;
                 for (int d = 0; d < t_curr.ndims - 2; d++) {
@@ -1147,19 +1154,8 @@ void addli_backward(Addli_Context *ctx) {
                 Addli_USize parent1_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
                 Addli_USize parent2_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
 
-                Addli_USize p1_accum_stride = 1;
-                Addli_USize p2_accum_stride = 1;
-
-                for (int d = t_curr.ndims; d > 0; d--) {
-                    Addli_Offset p1_offset = d - (t_curr.ndims - t_parent1.ndims) - 1;
-                    Addli_Offset p2_offset = d - (t_curr.ndims - t_parent2.ndims) - 1;
-
-                    parent1_strides[d - 1] = t_parent1.sizes[p1_offset] == 1 ? 0 : p1_accum_stride;
-                    parent2_strides[d - 1] = t_parent2.sizes[p2_offset] == 1 ? 0 : p2_accum_stride;
-
-                    p1_accum_stride *= t_parent1.sizes[p1_offset];
-                    p2_accum_stride *= t_parent2.sizes[p2_offset];
-                }
+                addli__calc_strides(t_parent1.ndims, t_parent1.sizes, t_curr.ndims, parent1_strides);
+                addli__calc_strides(t_parent2.ndims, t_parent2.sizes, t_curr.ndims, parent2_strides);
 
                 Addli_Dim_Size global_tensor_coord[ADDLI_MAX_NUM_DIMS] = { 0 };
 
@@ -1236,18 +1232,8 @@ void addli_backward(Addli_Context *ctx) {
                 Addli_USize parent1_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
                 Addli_USize parent2_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
 
-                Addli_Offset p1_accum_stride = 1;
-                Addli_Offset p2_accum_stride = 1;
-                for (int d = t_curr.ndims; d > 0; d--) {
-                    Addli_Offset p1_offset = d - (t_curr.ndims - t_parent1.ndims) - 1;
-                    Addli_Offset p2_offset = d - (t_curr.ndims - t_parent2.ndims) - 1;
-
-                    parent1_strides[d - 1] = t_parent1.sizes[p1_offset] == 1 ? 0 : p1_accum_stride;
-                    parent2_strides[d - 1] = t_parent2.sizes[p2_offset] == 1 ? 0 : p2_accum_stride;
-
-                    p1_accum_stride *= t_parent1.sizes[p1_offset];
-                    p2_accum_stride *= t_parent2.sizes[p2_offset];
-                }
+                addli__calc_strides(t_parent1.ndims, t_parent1.sizes, t_curr.ndims, parent1_strides);
+                addli__calc_strides(t_parent2.ndims, t_parent2.sizes, t_curr.ndims, parent2_strides);
 
                 Addli_Offset num_batches = 1;
                 for (int d = 0; d < t_curr.ndims - 2; d++) {
@@ -1331,7 +1317,6 @@ void addli_backward(Addli_Context *ctx) {
                 break;
         }
     }
-
 }
 
 void addli_print_graphviz(FILE* file, Addli_Context ctx) {
