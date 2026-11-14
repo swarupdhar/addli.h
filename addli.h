@@ -144,6 +144,11 @@ Addli_TID_UInt addli__topo_sort(Addli_Tensor_Array *arr,
                                 Addli_TID          start,
                                 Addli_TID          result[arr->pos]);
 
+Addli_TID addli_tensor_from_data(Addli_Context  *ctx,
+                                 Addli_Float    *data,
+                                 int            ndims,
+                                 Addli_Dim_Size sizes[ndims]);
+
 Addli_TID addli_tensor_zeros(Addli_Context  *ctx,
                              int            ndims,
                              Addli_Dim_Size sizes[ndims],
@@ -180,8 +185,22 @@ Addli_TID addli_tensor_pow(Addli_Context *ctx,
 Addli_TID addli_tensor_exp(Addli_Context *ctx,
                            Addli_TID     a);
 
-// TODO: implement addli_tensor and addli_tensor_from_data
-// TODO: implement softmax, sigmoid, sum, transpose, reshape operations
+Addli_TID addli_tensor_transpose(Addli_Context *ctx,
+                                 Addli_TID     a,
+                                 int           dim1,
+                                 int           dim2);
+
+Addli_TID addli_tensor_reshape(Addli_Context  *ctx,
+                               Addli_TID      a,
+                               int            new_ndim,
+                               Addli_Dim_Size new_sizes[new_ndim]);
+
+Addli_TID addli_tensor_sum(Addli_Context *ctx,
+                           Addli_TID     a,
+                           int           ndims,
+                           int           dims[ndims],
+                           bool          keep_dims);
+
 // TODO: implement nn model api
 // TODO: implement optimizer
 // TODO: implement data loaders?
@@ -349,6 +368,13 @@ Addli_TID_UInt addli__topo_sort(Addli_Tensor_Array *arr,
 
     ADDLI_FREE(visited);
     return result_idx;
+}
+
+Addli_TID addli_tensor_from_data(Addli_Context *ctx,
+                                 Addli_Float *data,
+                                 int ndims,
+                                 Addli_Dim_Size sizes[ndims]) {
+    ADDLI_PANIC("todo");
 }
 
 Addli_TID addli_tensor_zeros(Addli_Context *ctx,
@@ -693,6 +719,28 @@ Addli_TID addli_tensor_exp(Addli_Context *ctx,
     return addli__push_tensor(&ctx->graph, t_exp);
 }
 
+Addli_TID addli_tensor_transpose(Addli_Context *ctx,
+                                 Addli_TID a,
+                                 int dim1,
+                                 int dim2) {
+    ADDLI_PANIC("todo");
+}
+
+Addli_TID addli_tensor_reshape(Addli_Context  *ctx,
+                               Addli_TID a,
+                               int new_ndim,
+                               Addli_Dim_Size new_sizes[new_ndim]) {
+    ADDLI_PANIC("todo");
+}
+
+Addli_TID addli_tensor_sum(Addli_Context *ctx,
+                           Addli_TID a,
+                           int ndims,
+                           int dims[ndims],
+                           bool keep_dims) {
+    ADDLI_PANIC("todo");
+}
+
 void addli_set_param_value(Addli_Context *ctx,
                            Addli_TID t_id,
                            Addli_Float *data) {
@@ -900,6 +948,28 @@ static inline void addli__compute_t_matmul_on_slice(Addli_Dim_Size A_nrows,
     }
 }
 
+static void addli__advance_coordinates(int ndims,
+                                       Addli_Dim_Size global_coordinates[ndims],
+                                       const Addli_Dim_Size global_sizes[ndims],
+                                       const Addli_Offset strides1[static restrict ndims],
+                                       const Addli_Offset strides2[static restrict ndims],
+                                       Addli_Offset *const linear_coordinate1,
+                                       Addli_Offset *const linear_coordinate2) {
+    for (int dim = ndims - 1; dim >= 0; dim--) {
+        global_coordinates[dim]++;
+        if (global_coordinates[dim] < global_sizes[dim]) {
+            *linear_coordinate1 += strides1[dim];
+            *linear_coordinate2 += strides2[dim];
+            break;
+        }
+
+        // FIXME: check if there's an off-by-one here -------------------v
+        *linear_coordinate1 -= strides1[dim] * (global_coordinates[dim] - 1);
+        *linear_coordinate2 -= strides2[dim] * (global_coordinates[dim] - 1);
+        global_coordinates[dim] = 0;
+    }
+}
+
 // TODO: explore cache prefetching for computation loops
 void addli_tensor_compute(Addli_Context *ctx,
                           Addli_TID t_id) {
@@ -988,26 +1058,23 @@ void addli_tensor_compute(Addli_Context *ctx,
                                               &ctx->param_data.items[t_parent2.value] :
                                               &ctx->op_data.items[t_parent2.value];
 
+                Addli_Dim_Size global_tensor_coord[ADDLI_MAX_NUM_DIMS] = { 0 };
                 Addli_USize parent1_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
                 Addli_USize parent2_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
+                Addli_Offset p1_linear_coord = 0;
+                Addli_Offset p2_linear_coord = 0;
 
-                addli__calc_strides(t_parent1.ndims, t_parent1.sizes, t_curr.ndims, parent1_strides);
-                addli__calc_strides(t_parent2.ndims, t_parent2.sizes, t_curr.ndims, parent2_strides);
+                addli__calc_strides(t_parent1.ndims,
+                                    t_parent1.sizes,
+                                    t_curr.ndims,
+                                    parent1_strides);
 
-                Addli_Dim_Size global_tensor_coord[ADDLI_MAX_NUM_DIMS] = { 0 };
+                addli__calc_strides(t_parent2.ndims,
+                                    t_parent2.sizes,
+                                    t_curr.ndims,
+                                    parent2_strides);
 
                 for (Addli_Offset elem_idx = 0; elem_idx < nelems; elem_idx++) {
-                    // TODO: doing the naive thing, I think we can do a slight
-                    //       optimization for calculating the offsets as a
-                    //       running sum
-                    Addli_Offset p1_linear_coord = 0;
-                    Addli_Offset p2_linear_coord = 0;
-
-                    for (int d = t_curr.ndims; d > 0; d--) {
-                        p1_linear_coord += parent1_strides[d - 1] * global_tensor_coord[d - 1];
-                        p2_linear_coord += parent2_strides[d - 1] * global_tensor_coord[d - 1];
-                    }
-
                     if (t_curr.type == ADDLI_TENSOR_ADD) {
                         t_curr_values[elem_idx] = parent1_values[p1_linear_coord] +
                                                   parent2_values[p2_linear_coord];
@@ -1021,12 +1088,13 @@ void addli_tensor_compute(Addli_Context *ctx,
                                                   parent2_values[p2_linear_coord];
                     }
 
-                    for (int d = t_curr.ndims; d > 0; d--) {
-                        global_tensor_coord[d - 1]++;
-                        if (global_tensor_coord[d - 1] < t_curr.sizes[d - 1]) break;
-
-                        global_tensor_coord[d - 1] = 0;
-                    }
+                    addli__advance_coordinates(t_curr.ndims,
+                                               global_tensor_coord,
+                                               t_curr.sizes,
+                                               parent1_strides,
+                                               parent2_strides,
+                                               &p1_linear_coord,
+                                               &p2_linear_coord);
                 }
             } break; 
 
@@ -1042,33 +1110,33 @@ void addli_tensor_compute(Addli_Context *ctx,
                                             &ctx->param_data.items[t_parent2.value] :
                                             &ctx->op_data.items[t_parent2.value];
 
-                Addli_Offset parent1_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
-                Addli_Offset parent2_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
 
-                addli__calc_strides(t_parent1.ndims, t_parent1.sizes, t_curr.ndims, parent1_strides);
-                addli__calc_strides(t_parent2.ndims, t_parent2.sizes, t_curr.ndims, parent2_strides);
 
                 Addli_USize num_batches = 1;
                 for (int d = 0; d < t_curr.ndims - 2; d++) {
                     num_batches *= t_curr.sizes[d];
                 }
 
-                Addli_Dim_Size global_tensor_coord[ADDLI_MAX_NUM_DIMS] = { 0 };
                 Addli_USize result_mat_size = t_curr.sizes[t_curr.ndims - 2] *
                                               t_curr.sizes[t_curr.ndims - 1];
 
+                Addli_Dim_Size global_tensor_coord[ADDLI_MAX_NUM_DIMS] = { 0 };
+                Addli_Offset parent1_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
+                Addli_Offset parent2_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
+                Addli_Offset p1_linear_coord = 0;
+                Addli_Offset p2_linear_coord = 0;
+
+                addli__calc_strides(t_parent1.ndims,
+                                    t_parent1.sizes,
+                                    t_curr.ndims,
+                                    parent1_strides);
+
+                addli__calc_strides(t_parent2.ndims,
+                                    t_parent2.sizes,
+                                    t_curr.ndims,
+                                    parent2_strides);
+
                 for (Addli_Offset batch = 0; batch < num_batches; batch++) {
-                    // TODO: doing the naive thing, I think we can do a slight
-                    //       optimization for calculating the offsets as a
-                    //       running sum
-                    Addli_Offset p1_linear_coord = 0;
-                    Addli_Offset p2_linear_coord = 0;
-
-                    for (int d = t_curr.ndims - 2; d > 0; d--) {
-                        p1_linear_coord += parent1_strides[d - 1] * global_tensor_coord[d - 1];
-                        p2_linear_coord += parent2_strides[d - 1] * global_tensor_coord[d - 1];
-                    }
-
                     addli__compute_matmul_on_slice(t_parent1.sizes[t_parent1.ndims - 2],
                                                    t_parent1.sizes[t_parent1.ndims - 1],
                                                    t_parent2.sizes[t_parent2.ndims - 2],
@@ -1077,12 +1145,13 @@ void addli_tensor_compute(Addli_Context *ctx,
                                                    &parent2_values[p2_linear_coord],
                                                    &t_curr_values[batch * result_mat_size]);
 
-                    for (int d = t_curr.ndims - 2; d > 0; d--) {
-                        global_tensor_coord[d - 1]++;
-                        if (global_tensor_coord[d - 1] < t_curr.sizes[d - 1]) break;
-
-                        global_tensor_coord[d - 1] = 0;
-                    }
+                    addli__advance_coordinates(t_curr.ndims,
+                                               global_tensor_coord,
+                                               t_curr.sizes,
+                                               parent1_strides,
+                                               parent2_strides,
+                                               &p1_linear_coord,
+                                               &p2_linear_coord);
                 }
 
             } break;
@@ -1188,26 +1257,24 @@ void addli_backward(Addli_Context *ctx) {
                                              &ctx->param_data.items[t_parent2.grad] :
                                              &ctx->op_data.items[t_parent2.grad];
 
-                Addli_USize parent1_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
-                Addli_USize parent2_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
-
-                addli__calc_strides(t_parent1.ndims, t_parent1.sizes, t_curr.ndims, parent1_strides);
-                addli__calc_strides(t_parent2.ndims, t_parent2.sizes, t_curr.ndims, parent2_strides);
-
                 Addli_Dim_Size global_tensor_coord[ADDLI_MAX_NUM_DIMS] = { 0 };
+                Addli_Offset parent1_strides[ADDLI_MAX_NUM_DIMS] = {0};
+                Addli_Offset parent2_strides[ADDLI_MAX_NUM_DIMS] = {0};
+                Addli_Offset p1_linear_coord = 0;
+                Addli_Offset p2_linear_coord = 0;
+
+                addli__calc_strides(t_parent1.ndims,
+                                    t_parent1.sizes,
+                                    t_curr.ndims,
+                                    parent1_strides);
+
+                addli__calc_strides(t_parent2.ndims,
+                                    t_parent2.sizes,
+                                    t_curr.ndims,
+                                    parent2_strides);
+
 
                 for (Addli_Offset elem_idx = 0; elem_idx < nelems; elem_idx++) {
-                    // TODO: doing the naive thing, I think we can do a slight
-                    //       optimization for calculating the offsets as a
-                    //       running sum
-                    Addli_Offset p1_linear_coord = 0;
-                    Addli_Offset p2_linear_coord = 0;
-
-                    for (int d = t_curr.ndims; d > 0; d--) {
-                        p1_linear_coord += parent1_strides[d - 1] * global_tensor_coord[d - 1];
-                        p2_linear_coord += parent2_strides[d - 1] * global_tensor_coord[d - 1];
-                    }
-
                     if (t_curr.type == ADDLI_TENSOR_ADD) {
                         if (t_parent1.requires_grad) {
                             parent1_grads[p1_linear_coord] += t_curr_grad[elem_idx];
@@ -1235,12 +1302,13 @@ void addli_backward(Addli_Context *ctx) {
                         }
                     }
 
-                    for (int d = t_curr.ndims; d > 0; d--) {
-                        global_tensor_coord[d - 1]++;
-                        if (global_tensor_coord[d - 1] < t_curr.sizes[d - 1]) break;
-
-                        global_tensor_coord[d - 1] = 0;
-                    }
+                    addli__advance_coordinates(t_curr.ndims,
+                                               global_tensor_coord,
+                                               t_curr.sizes,
+                                               parent1_strides,
+                                               parent2_strides,
+                                               &p1_linear_coord,
+                                               &p2_linear_coord);
                 }
             } break; 
 
@@ -1266,18 +1334,11 @@ void addli_backward(Addli_Context *ctx) {
                                              &ctx->param_data.items[t_parent2.grad] :
                                              &ctx->op_data.items[t_parent2.grad];
 
-                Addli_USize parent1_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
-                Addli_USize parent2_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
-
-                addli__calc_strides(t_parent1.ndims, t_parent1.sizes, t_curr.ndims, parent1_strides);
-                addli__calc_strides(t_parent2.ndims, t_parent2.sizes, t_curr.ndims, parent2_strides);
 
                 Addli_Offset num_batches = 1;
                 for (int d = 0; d < t_curr.ndims - 2; d++) {
                     num_batches *= t_curr.sizes[d];
                 }
-
-                Addli_Dim_Size global_tensor_coord[ADDLI_MAX_NUM_DIMS] = { 0 };
 
                 Addli_USize result_mat_size = t_curr.sizes[t_curr.ndims - 2] *
                                               t_curr.sizes[t_curr.ndims - 1];
@@ -1295,18 +1356,24 @@ void addli_backward(Addli_Context *ctx) {
 
                 Addli_Float *scratch_buff = &ctx->op_data.items[scratch_idx];
 
+                Addli_Dim_Size global_tensor_coord[ADDLI_MAX_NUM_DIMS] = { 0 };
+                Addli_USize parent1_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
+                Addli_USize parent2_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
+                Addli_Offset p1_linear_coord = 0;
+                Addli_Offset p2_linear_coord = 0;
+
+                addli__calc_strides(t_parent1.ndims,
+                                    t_parent1.sizes,
+                                    t_curr.ndims,
+                                    parent1_strides);
+
+                addli__calc_strides(t_parent2.ndims,
+                                    t_parent2.sizes,
+                                    t_curr.ndims,
+                                    parent2_strides);
+
+
                 for (Addli_Offset batch = 0; batch < num_batches; batch++) {
-                    // TODO: doing the naive thing, I think we can do a slight
-                    //       optimization for calculating the offsets as a
-                    //       running sum
-                    Addli_Offset p1_linear_coord = 0;
-                    Addli_Offset p2_linear_coord = 0;
-
-                    for (int d = t_curr.ndims - 2; d > 0; d--) {
-                        p1_linear_coord += parent1_strides[d - 1] * global_tensor_coord[d - 1];
-                        p2_linear_coord += parent2_strides[d - 1] * global_tensor_coord[d - 1];
-                    }
-
                     if (t_parent1.requires_grad) {
                         addli__compute_matmul_t_on_slice(t_curr.sizes[t_curr.ndims - 2],
                                                          t_curr.sizes[t_curr.ndims - 1],
@@ -1338,12 +1405,13 @@ void addli_backward(Addli_Context *ctx) {
 
                     }
 
-                    for (int d = t_curr.ndims - 2; d > 0; d--) {
-                        global_tensor_coord[d - 1]++;
-                        if (global_tensor_coord[d - 1] < t_curr.sizes[d - 1]) break;
-
-                        global_tensor_coord[d - 1] = 0;
-                    }
+                    addli__advance_coordinates(t_curr.ndims,
+                                               global_tensor_coord,
+                                               t_curr.sizes,
+                                               parent1_strides,
+                                               parent2_strides,
+                                               &p1_linear_coord,
+                                               &p2_linear_coord);
                 }
 
                 ctx->op_data.pos = scratch_idx;
