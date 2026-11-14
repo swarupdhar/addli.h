@@ -5,7 +5,7 @@
 #include "../addli.h"
 
 
-void print_tensor(Addli_Context *ctx, Addli_TID t_id, char* label) {
+void print_tensor(Addli_Context *ctx, Addli_Tensor_ID t_id, char* label) {
     Addli_Tensor t = ctx->graph.items[t_id];
     Addli_USize nelems = 1;
 
@@ -22,8 +22,8 @@ void print_tensor(Addli_Context *ctx, Addli_TID t_id, char* label) {
     for (int d = 0; d < t.ndims; d++) {
         printf("%d", t.sizes[d]);
         if (d < t.ndims - 1) printf(",");
-        else printf(")>\n");
     }
+    printf(")>\n");
 
     printf("Values: [");
     for (Addli_Offset i = 0; i < nelems; i++) {
@@ -53,20 +53,20 @@ int main(int argc, char **argv) {
 
     ADDLI_BEGIN(&ctx);
     {
-        Addli_TID a = ADDLI_ONES(true, 1, 1, 2);
-        Addli_TID b = ADDLI_ZEROS(true, 1, 2, 2);
+        Addli_Tensor_ID a = ADDLI_ONES(true, 1, 1, 2);
+        Addli_Tensor_ID b = ADDLI_ZEROS(true, 1, 2, 2);
 
-        Addli_TID a_plus_b = ADDLI_ADD(a, b);
+        Addli_Tensor_ID a_plus_b = ADDLI_ADD(a, b);
 
-        Addli_TID c = ADDLI_ONES(true, 1, 2, 3);
+        Addli_Tensor_ID c = ADDLI_ONES(true, 1, 2, 3);
 
-        Addli_TID a_plus_b_mm_c = ADDLI_MATMUL(a_plus_b, c);
+        Addli_Tensor_ID a_plus_b_mm_c = ADDLI_MATMUL(a_plus_b, c);
 
-        Addli_TID d = ADDLI_SCALAR_ONE(false);
+        Addli_Tensor_ID d = ADDLI_SCALAR_ONE(false);
 
-        Addli_TID plus_d = ADDLI_ADD(a_plus_b_mm_c, d);
+        Addli_Tensor_ID plus_d = ADDLI_ADD(a_plus_b_mm_c, d);
 
-        Addli_TID ex = ADDLI_EXP(plus_d);
+        Addli_Tensor_ID ex = ADDLI_EXP(plus_d);
 
         ADDLI_COMPUTE(ex);
     }
@@ -75,20 +75,20 @@ int main(int argc, char **argv) {
     Addli_Context c2 = {0};
 
     ADDLI_WITH_CTX(&c2, {
-        Addli_TID a = ADDLI_ONES(true, 1, 1, 2);
-        Addli_TID b = ADDLI_ZEROS(true, 1, 2, 2);
+        Addli_Tensor_ID a = ADDLI_ONES(true, 1, 1, 2);
+        Addli_Tensor_ID b = ADDLI_ZEROS(true, 1, 2, 2);
 
-        Addli_TID a_plus_b = ADDLI_ADD(a, b);
+        Addli_Tensor_ID a_plus_b = ADDLI_ADD(a, b);
 
-        Addli_TID c = ADDLI_ONES(true, 1, 2, 3);
+        Addli_Tensor_ID c = ADDLI_ONES(true, 1, 2, 3);
 
-        Addli_TID a_plus_b_mm_c = ADDLI_MATMUL(a_plus_b, c);
+        Addli_Tensor_ID a_plus_b_mm_c = ADDLI_MATMUL(a_plus_b, c);
 
-        Addli_TID d = ADDLI_SCALAR_ONE(false);
+        Addli_Tensor_ID d = ADDLI_SCALAR_ONE(false);
 
-        Addli_TID plus_d = ADDLI_ADD(a_plus_b_mm_c, d);
+        Addli_Tensor_ID plus_d = ADDLI_ADD(a_plus_b_mm_c, d);
 
-        Addli_TID ex = ADDLI_EXP(plus_d);
+        Addli_Tensor_ID ex = ADDLI_EXP(plus_d);
 
         ADDLI_COMPUTE(ex);
 
