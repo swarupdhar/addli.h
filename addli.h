@@ -308,15 +308,16 @@ Addli_Offset addli__reserve_float(Addli_Float_Array *arr,
             ADDLI_PANIC("Reached maximum number of float elements.");
     );
 
-    if ((uint64_t) arr->pos + (uint64_t) n >= (uint64_t) arr->capacity) {
+    // TODO: we can calculate the next power of 2 that fits our data rather than loop
+    while ((uint64_t)arr->pos + (uint64_t)n >= (uint64_t)arr->capacity) {
         ADDLI_CHECK(
             if (arr->capacity & 0x80000000 != 0) arr->capacity = UINT32_MAX / 2;
         );
         arr->capacity *= 2;
-        arr->items = (Addli_Float*) ADDLI_REALLOC(arr->items,
-                                                  arr->capacity * sizeof(Addli_Float));
-        if (!arr->items) ADDLI_PANIC("Could not allocate memory for float array.");
     }
+
+    arr->items = (Addli_Float*) ADDLI_REALLOC(arr->items, arr->capacity * sizeof(Addli_Float));
+    if (!arr->items) ADDLI_PANIC("Could not allocate memory for float array.");
 
     Addli_Offset pos = arr->pos;
     arr->pos += n;
