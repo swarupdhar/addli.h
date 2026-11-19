@@ -1,11 +1,36 @@
 #ifndef ADDLI_H
 #define ADDLI_H
 
-#include <stdbool.h>
 #include <stdint.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+
+#if defined(_MSC_VER)
+#   include <intrin.h>
+#endif
+
+
+#if defined(Addli_BuildShared)
+#   if defined(__GNUC__) || defined(__clang__)
+#       define Addli_Api __attribute__((visibility("default")))
+#   elif defined(_MSC_VER)
+#       define Addli_Api __declspec(dllexport)
+#   endif
+#elif defined(Addli_UseShared)
+#   if defined(__GNUC__) || defined(__clang__)
+#       define Addli_Api __attribute__((visibility("default")))
+#   elif defined(_MSC_VER)
+#       define Addli_Api __declspec(dllimport)
+#   endif
+#else
+#   define Addli_Api
+#endif
+
+#ifndef Addli_Fn
+#   define Addli_Fn
+#endif
 
 #define Addli__Xstr(a) #a
 #define Addli__Str(a) Addli__Xstr(a)
@@ -21,6 +46,12 @@
 
 #define Addli_Max(a, b) ((a) > (b) ? a : b)
 #define Addli_Min(a, b) ((a) < (b) ? a : b)
+
+#if defined(__GNUC__) || defined(__clang__)
+#   define Addli_PopCount __builtin_popcount
+#elif defined(_MSC_VER)
+#   define Addli_PopCount __popcnt
+#endif
 
 #ifndef Addli_Calloc
 #   define Addli_Calloc calloc
@@ -58,9 +89,16 @@
 #define Addli__TensorHasSecondParent(type) ((type) > Addli_Tensor__Binary_Op_Start)
 
 #define X(op) op,
+#if defined(__GNUC__) || defined(__clang__)
 typedef enum {
     Addli__TensorTypeList(X)
-} __attribute__((packed)) Addli_Tensor_Type; // TODO: make this work on msvc
+} __attribute__((packed)) Addli_Tensor_Type;
+#elif defined(_MSC_VER)
+enum {
+    Addli__TensorTypeList(X)
+};
+typedef uint8_t Addli_Tensor_Type;
+#endif
 #undef X
 
 #define X(op) Addli__Str(op),
@@ -118,6 +156,7 @@ typedef struct {
     uint16_t           nordered;
 } Addli_Context;
 
+
 typedef uint16_t Addli_Tensor_Id;
 
 typedef struct {
@@ -126,89 +165,97 @@ typedef struct {
 } Addli_Tensor_Shape;
 
 
-#define Addli__GetTensor(ctx, idx) (ctx)->graph.items + idx
+// ---------- Private function declarations --------------------------------------------------------
+static Addli_Tensor_Id addli__push_tensor(Addli_Tensor_Array *arr,
+                                          Addli_Tensor       t);
 
-Addli_Tensor_Id addli__push_tensor(Addli_Tensor_Array *arr,
-                                   Addli_Tensor       t);
+static uint32_t addli__reserve_float(Addli_Float_Array *arr,
+                                     uint32_t          n);
 
-uint32_t addli__reserve_float(Addli_Float_Array *arr,
-                              uint32_t          n);
+static uint32_t addli__topo_sort(Addli_Tensor_Array *arr,
+                                 Addli_Tensor_Id    start,
+                                 Addli_Tensor_Id    result[static restrict arr->pos]);
 
-uint32_t addli__topo_sort(Addli_Tensor_Array *arr,
-                          Addli_Tensor_Id    start,
-                          Addli_Tensor_Id    result[static restrict arr->pos]);
 
-Addli_Tensor_Id addli_tensor_from_data(Addli_Context      *ctx,
-                                       uint32_t           n,
-                                       const Addli_Float  data[n],
-                                       Addli_Tensor_Shape shape);
+// ---------- Tensor creation & operations ---------------------------------------------------------
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_from_data(Addli_Context      *ctx,
+                                                          uint32_t           n,
+                                                          const Addli_Float  data[n],
+                                                          Addli_Tensor_Shape shape);
 
-Addli_Tensor_Id addli_tensor_zeros(Addli_Context      *ctx,
-                                   Addli_Tensor_Shape shape,
-                                   bool               req_grad);
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_zeros(Addli_Context      *ctx,
+                                                      Addli_Tensor_Shape shape,
+                                                      bool               req_grad);
 
-Addli_Tensor_Id addli_tensor_ones(Addli_Context      *ctx,
-                                  Addli_Tensor_Shape shape,
-                                  bool               req_grad);
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_ones(Addli_Context      *ctx,
+                                                     Addli_Tensor_Shape shape,
+                                                     bool               req_grad);
 
-Addli_Tensor_Id addli_tensor_add(Addli_Context   *ctx,
-                                 Addli_Tensor_Id a,
-                                 Addli_Tensor_Id b);
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_add(Addli_Context   *ctx,
+                                                    Addli_Tensor_Id a,
+                                                    Addli_Tensor_Id b);
 
-Addli_Tensor_Id addli_tensor_sub(Addli_Context   *ctx,
-                                 Addli_Tensor_Id a,
-                                 Addli_Tensor_Id b);
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_sub(Addli_Context   *ctx,
+                                                    Addli_Tensor_Id a,
+                                                    Addli_Tensor_Id b);
 
-Addli_Tensor_Id addli_tensor_mul(Addli_Context   *ctx,
-                                 Addli_Tensor_Id a,
-                                 Addli_Tensor_Id b);
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_mul(Addli_Context   *ctx,
+                                                    Addli_Tensor_Id a,
+                                                    Addli_Tensor_Id b);
 
-Addli_Tensor_Id addli_tensor_matmul(Addli_Context   *ctx,
-                                    Addli_Tensor_Id a,
-                                    Addli_Tensor_Id b);
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_matmul(Addli_Context   *ctx,
+                                                       Addli_Tensor_Id a,
+                                                       Addli_Tensor_Id b);
 
-Addli_Tensor_Id addli_tensor_relu(Addli_Context   *ctx,
-                                  Addli_Tensor_Id a);
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_relu(Addli_Context   *ctx,
+                                                     Addli_Tensor_Id a);
 
-Addli_Tensor_Id addli_tensor_pow(Addli_Context   *ctx,
-                                 Addli_Tensor_Id a,
-                                 int16_t         pow);
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_pow(Addli_Context   *ctx,
+                                                    Addli_Tensor_Id a,
+                                                    int16_t         pow);
 
-Addli_Tensor_Id addli_tensor_exp(Addli_Context   *ctx,
-                                 Addli_Tensor_Id a);
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_exp(Addli_Context   *ctx,
+                                                    Addli_Tensor_Id a);
 
-Addli_Tensor_Id addli_tensor_transpose(Addli_Context   *ctx,
-                                       Addli_Tensor_Id a,
-                                       int             dim1,
-                                       int             dim2);
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_transpose(Addli_Context   *ctx,
+                                                          Addli_Tensor_Id a,
+                                                          int             dim1,
+                                                          int             dim2);
 
-Addli_Tensor_Id addli_tensor_reshape(Addli_Context   *ctx,
-                                     Addli_Tensor_Id a,
-                                     Addli_Tensor_Shape new_shape);
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_reshape(Addli_Context   *ctx,
+                                                        Addli_Tensor_Id a,
+                                                        Addli_Tensor_Shape new_shape);
 
-Addli_Tensor_Id addli_tensor_sum(Addli_Context   *ctx,
-                                 Addli_Tensor_Id a,
-                                 int             ndims,
-                                 const int       dims[ndims],
-                                 bool            keep_dims);
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_sum(Addli_Context   *ctx,
+                                                    Addli_Tensor_Id a,
+                                                    int             ndims,
+                                                    const int       dims[ndims],
+                                                    bool            keep_dims);
 
-void addli_set_param_value(Addli_Context     *ctx,
-                           Addli_Tensor_Id   t_id,
-                           const Addli_Float *data);
+Addli_Fn Addli_Api void addli_set_param_value(Addli_Context     *ctx,
+                                              Addli_Tensor_Id   t_id,
+                                              const Addli_Float *data);
 
-void addli_tensor_compute(Addli_Context   *ctx,
-                          Addli_Tensor_Id t_id);
+Addli_Fn Addli_Api void addli_tensor_compute(Addli_Context   *ctx,
+                                             Addli_Tensor_Id t_id);
 
 void addli_backward(Addli_Context *ctx);
 
-void addli_print_graphviz(FILE* file, Addli_Context ctx);
+
+// ---------- Utility functions --------------------------------------------------------------------
+Addli_Fn Addli_Api void addli_print_graphviz(FILE* file,
+                                             Addli_Context ctx);
 
 #endif
 
 
+
+
 #ifdef ADDLI_IMPLEMENTATION
 
-Addli_Tensor_Id addli__push_tensor(Addli_Tensor_Array *arr, Addli_Tensor t) {
+// --------- internal tensor management function implementations -----------------------------------
+
+static Addli_Tensor_Id addli__push_tensor(Addli_Tensor_Array *arr, Addli_Tensor t) {
     if (!arr->items) {
         arr->capacity = ADDLI_TENSOR_ARRAY_INIT_CAP;
         arr->pos = 0;
@@ -224,6 +271,8 @@ Addli_Tensor_Id addli__push_tensor(Addli_Tensor_Array *arr, Addli_Tensor t) {
 
     if (arr->pos >= arr->capacity) {
         Addli_Check(
+            // if doubling capacity would overflow then make sure we get capped
+            // at UINT16_MAX after doubling
             if (arr->capacity & 0x8000 != 0) arr->capacity = UINT16_MAX / 2;
         );
         arr->capacity *= 2;
@@ -237,9 +286,7 @@ Addli_Tensor_Id addli__push_tensor(Addli_Tensor_Array *arr, Addli_Tensor t) {
     return pos;
 }
 
-// TODO: figure out how to make sure each block is stack and cache aligned
-uint32_t addli__reserve_float(Addli_Float_Array *arr,
-                              uint32_t n) {
+static uint32_t addli__reserve_float(Addli_Float_Array *arr, uint32_t n) {
     if (!arr->items) {
         arr->capacity = ADDLI_FLOAT_ARRAY_INIT_CAP;
         arr->pos = 0;
@@ -252,12 +299,22 @@ uint32_t addli__reserve_float(Addli_Float_Array *arr,
             Addli__Panic("Reached maximum number of float elements.");
     );
 
-    // TODO: we can calculate the next power of 2 that fits our data rather than loop
-    while ((uint64_t)arr->pos + (uint64_t)n >= (uint64_t)arr->capacity) {
-        Addli_Check(
-            if (arr->capacity & 0x80000000 != 0) arr->capacity = UINT32_MAX / 2;
-        );
-        arr->capacity *= 2;
+    if ((uint64_t)arr->pos + (uint64_t)n >= (uint64_t)arr->capacity) {
+        uint32_t capacity = arr->pos + n;
+
+        // Round capacity up to the next power of 2 that holds pos + n
+        // https://stackoverflow.com/a/466242
+        // https://graphics.stanford.edu/%7Eseander/bithacks.html#RoundUpPowerOf2
+        capacity--;
+        capacity |= capacity >> 1;
+        capacity |= capacity >> 2;
+        capacity |= capacity >> 4;
+        capacity |= capacity >> 8;
+        capacity |= capacity >> 16;
+        capacity++;
+
+        // if going up would overflow just cap it at max
+        arr->capacity = capacity? capacity : UINT32_MAX;
     }
 
     arr->items = (Addli_Float*) Addli_Realloc(arr->items, arr->capacity * sizeof(Addli_Float));
@@ -268,9 +325,9 @@ uint32_t addli__reserve_float(Addli_Float_Array *arr,
     return pos;
 }
 
-uint32_t addli__topo_sort(Addli_Tensor_Array *arr,
-                          Addli_Tensor_Id t_id,
-                          Addli_Tensor_Id result[arr->pos]) {
+static uint32_t addli__topo_sort(Addli_Tensor_Array *arr,
+                                 Addli_Tensor_Id t_id,
+                                 Addli_Tensor_Id result[arr->pos]) {
     Addli_Check(
         if (t_id >= arr->pos) Addli__Panic("Index out of bounds for topo_sort.");
     );
@@ -319,124 +376,6 @@ uint32_t addli__topo_sort(Addli_Tensor_Array *arr,
     return result_idx;
 }
 
-Addli_Tensor_Id addli_tensor_from_data(Addli_Context *ctx,
-                                       uint32_t n,
-                                       const Addli_Float data[n],
-                                       Addli_Tensor_Shape shape) {
-    if (shape.ndims > ADDLI_MAX_NUM_DIMS) {
-        Addli__Panic("Can't exceed maximum number of dimensions allowed "
-                     Addli__Str(ADDLI_MAX_NUM_DIMS));
-    }
-
-    Addli_Tensor t = (Addli_Tensor) {
-        .value = 0,
-        .grad = 0,
-        .sizes = { 0 },
-        .parents = { 0, 0 },
-        .type = Addli_Tensor_Parameter,
-        .requires_grad = false,
-        .ndims = shape.ndims
-    };
-
-    uint32_t nelems = 1;
-    for (int d = 0; d < shape.ndims; d++) {
-        t.sizes[d] = shape.sizes[d];
-        nelems *= shape.sizes[d];
-    }
-
-    if (nelems != n) {
-        Addli__Panic("Dimension sizes must match the total number of elements.");
-    }
-
-    t.value = addli__reserve_float(&ctx->param_data, nelems);
-
-    for (uint32_t i = 0; i < nelems; i++) {
-        ctx->param_data.items[t.value + i] = data[i];
-    }
-
-    return addli__push_tensor(&ctx->graph, t);
-}
-
-Addli_Tensor_Id addli_tensor_zeros(Addli_Context *ctx,
-                                   Addli_Tensor_Shape shape,
-                                   bool req_grad) {
-    if (shape.ndims > ADDLI_MAX_NUM_DIMS) {
-        Addli__Panic("Can't exceed maximum number of dimensions allowed "
-                     Addli__Str(ADDLI_MAX_NUM_DIMS));
-    }
-
-    Addli_Tensor t = (Addli_Tensor) {
-        .value = 0,
-        .grad = 0,
-        .sizes = { 0 },
-        .parents = { 0, 0 },
-        .type = Addli_Tensor_Parameter,
-        .requires_grad = req_grad,
-        .ndims = shape.ndims
-    };
-
-    uint32_t nelems = 1;
-    for (int d = 0; d < shape.ndims; d++) {
-        t.sizes[d] = shape.sizes[d];
-        nelems *= shape.sizes[d];
-    }
-
-    t.value = addli__reserve_float(&ctx->param_data, nelems);
-
-    for (uint32_t i = 0; i < nelems; i++) {
-        ctx->param_data.items[t.value + i] = 0.0f;
-    }
-
-    if (req_grad) {
-        t.grad = addli__reserve_float(&ctx->param_data, nelems);
-        for (uint32_t i = 0; i < nelems; i++) {
-            ctx->param_data.items[t.grad + i] = 0.0f;
-        }
-    }
-
-    return addli__push_tensor(&ctx->graph, t);
-}
-
-Addli_Tensor_Id addli_tensor_ones(Addli_Context *ctx,
-                                  Addli_Tensor_Shape shape,
-                                  bool req_grad) {
-    if (shape.ndims > ADDLI_MAX_NUM_DIMS) {
-        Addli__Panic("Can't exceed maximum number of dimensions allowed "
-                     Addli__Str(ADDLI_MAX_NUM_DIMS));
-    }
-
-    Addli_Tensor t = (Addli_Tensor) {
-        .value = 0,
-        .grad = 0,
-        .sizes = { 0 },
-        .parents = { 0, 0 },
-        .type = Addli_Tensor_Parameter,
-        .requires_grad = req_grad,
-        .ndims = shape.ndims
-    };
-
-    uint32_t nelems = 1;
-    for (int d = 0; d < shape.ndims; d++) {
-        t.sizes[d] = shape.sizes[d];
-        nelems *= shape.sizes[d];
-    }
-
-    t.value = addli__reserve_float(&ctx->param_data, nelems);
-
-    for (uint32_t i = 0; i < nelems; i++) {
-        ctx->param_data.items[t.value + i] = 1.0f;
-    }
-
-    if (req_grad) {
-        t.grad = addli__reserve_float(&ctx->param_data, nelems);
-        for (uint32_t i = 0; i < nelems; i++) {
-            ctx->param_data.items[t.grad + i] = 0.0f;
-        }
-    }
-
-    return addli__push_tensor(&ctx->graph, t);
-}
-
 static void addli__broacast_dim_sizes_elem_wise(const Addli_Tensor *const restrict t_a,
                                                 const Addli_Tensor *const restrict t_b,
                                                 Addli_Tensor *const restrict result) {
@@ -468,75 +407,6 @@ static void addli__broacast_dim_sizes_elem_wise(const Addli_Tensor *const restri
         d_b--;
         d_r--;
     }
-}
-
-Addli_Tensor_Id addli_tensor_add(Addli_Context *ctx,
-                                 Addli_Tensor_Id a,
-                                 Addli_Tensor_Id b) {
-    if (a >= ctx->graph.pos || b >= ctx->graph.pos) Addli__Panic("Tensor index out of bounds.");
-
-    Addli_Tensor t_a = ctx->graph.items[a];
-    Addli_Tensor t_b = ctx->graph.items[b];
-
-    Addli_Tensor t_add = (Addli_Tensor) {
-        .value = 0,
-        .grad = 0,
-        .sizes = { 0 },
-        .parents = { a, b },
-        .type = Addli_Tensor_Add,
-        .requires_grad = t_a.requires_grad || t_b.requires_grad,
-        .ndims = 0,
-    };
-
-    addli__broacast_dim_sizes_elem_wise(&t_a, &t_b, &t_add);
-
-    return addli__push_tensor(&ctx->graph, t_add);
-}
-
-Addli_Tensor_Id addli_tensor_sub(Addli_Context *ctx,
-                                 Addli_Tensor_Id a,
-                                 Addli_Tensor_Id b) {
-    if (a >= ctx->graph.pos || b >= ctx->graph.pos) Addli__Panic("Tensor index out of bounds.");
-
-    Addli_Tensor t_a = ctx->graph.items[a];
-    Addli_Tensor t_b = ctx->graph.items[b];
-
-    Addli_Tensor t_sub = (Addli_Tensor) {
-        .value = 0,
-        .grad = 0,
-        .sizes = { 0 },
-        .parents = { a, b },
-        .type = Addli_Tensor_Sub,
-        .requires_grad = t_a.requires_grad || t_b.requires_grad,
-        .ndims = 0,
-    };
-
-    addli__broacast_dim_sizes_elem_wise(&t_a, &t_b, &t_sub);
-
-    return addli__push_tensor(&ctx->graph, t_sub);
-}
-
-Addli_Tensor_Id addli_tensor_mul(Addli_Context *ctx,
-                                 Addli_Tensor_Id a,
-                                 Addli_Tensor_Id b) {
-    if (a >= ctx->graph.pos || b >= ctx->graph.pos) Addli__Panic("Tensor index out of bounds.");
-
-    Addli_Tensor t_a = ctx->graph.items[a];
-    Addli_Tensor t_b = ctx->graph.items[b];
-
-    Addli_Tensor t_mul = (Addli_Tensor) {
-        .value = 0,
-        .grad = 0,
-        .sizes = { 0 },
-        .parents = { a, b },
-        .type = Addli_Tensor_Elem_Mul,
-        .requires_grad = t_a.requires_grad || t_b.requires_grad,
-        .ndims = 0,
-    };
-
-    addli__broacast_dim_sizes_elem_wise(&t_a, &t_b, &t_mul);
-
-    return addli__push_tensor(&ctx->graph, t_mul);
 }
 
 static void addli__broadcast_dim_sizes_mat_wise(const Addli_Tensor *const restrict t_a,
@@ -583,279 +453,6 @@ static void addli__broadcast_dim_sizes_mat_wise(const Addli_Tensor *const restri
     }
 }
 
-Addli_Tensor_Id addli_tensor_matmul(Addli_Context *ctx,
-                                    Addli_Tensor_Id a,
-                                    Addli_Tensor_Id b) {
-    if (a >= ctx->graph.pos || b >= ctx->graph.pos) Addli__Panic("Tensor index out of bounds.");
-
-    Addli_Tensor t_a = ctx->graph.items[a];
-    Addli_Tensor t_b = ctx->graph.items[b];
-
-    if (t_a.ndims < 2 || t_b.ndims < 2) {
-        Addli__Panic("Cannot matmul tensor with dimension less than 2 (not a matrix)");
-    }
-
-    Addli_Tensor t_matmul = (Addli_Tensor) {
-        .value = 0,
-        .grad = 0,
-        .sizes = { 0 },
-        .parents = { a, b },
-        .type = Addli_Tensor_Mat_Mul,
-        .requires_grad = t_a.requires_grad || t_b.requires_grad,
-        .ndims = 0,
-    };
-
-    addli__broadcast_dim_sizes_mat_wise(&t_a, &t_b, &t_matmul);
-
-    return addli__push_tensor(&ctx->graph, t_matmul);
-}
-
-Addli_Tensor_Id addli_tensor_relu(Addli_Context *ctx,
-                                  Addli_Tensor_Id a) {
-    if (a >= ctx->graph.pos) Addli__Panic("Tensor index out of bounds.");
-
-    Addli_Tensor t_a = ctx->graph.items[a];
-
-    Addli_Tensor t_relu = (Addli_Tensor) {
-        .value = 0,
-        .grad = 0,
-        .sizes = { 0 },
-        .parents = { a },
-        .type = Addli_Tensor_Relu,
-        .requires_grad = t_a.requires_grad,
-        .ndims = t_a.ndims
-    };
-
-    for (int d = 0; d < t_a.ndims; d++) {
-        t_relu.sizes[d] = t_a.sizes[d];
-    }
-
-    return addli__push_tensor(&ctx->graph, t_relu);
-}
-
-Addli_Tensor_Id addli_tensor_pow(Addli_Context *ctx,
-                                 Addli_Tensor_Id a,
-                                 int16_t pow) {
-    if (a >= ctx->graph.pos) Addli__Panic("Tensor index out of bounds.");
-
-    Addli_Tensor t_a = ctx->graph.items[a];
-
-    Addli_Tensor t_pow = (Addli_Tensor) {
-        .value = 0,
-        .grad = 0,
-        .sizes = { 0 },
-        .parents = { a, (uint16_t) pow },
-        .type = Addli_Tensor_Pow,
-        .requires_grad = t_a.requires_grad,
-        .ndims = t_a.ndims
-    };
-
-    for (int d = 0; d < t_a.ndims; d++) {
-        t_pow.sizes[d] = t_a.sizes[d];
-    }
-
-    return addli__push_tensor(&ctx->graph, t_pow);
-}
-
-Addli_Tensor_Id addli_tensor_exp(Addli_Context *ctx,
-                                 Addli_Tensor_Id a) {
-    if (a >= ctx->graph.pos) Addli__Panic("Tensor index out of bounds.");
-
-    Addli_Tensor t_a = ctx->graph.items[a];
-
-    Addli_Tensor t_exp = (Addli_Tensor) {
-        .value = 0,
-        .grad = 0,
-        .sizes = { 0 },
-        .parents = { a },
-        .type = Addli_Tensor_Exp,
-        .requires_grad = t_a.requires_grad,
-        .ndims = t_a.ndims
-    };
-
-    for (int d = 0; d < t_a.ndims; d++) {
-        t_exp.sizes[d] = t_a.sizes[d];
-    }
-
-    return addli__push_tensor(&ctx->graph, t_exp);
-}
-
-Addli_Tensor_Id addli_tensor_transpose(Addli_Context *ctx,
-                                       Addli_Tensor_Id a,
-                                       int dim1,
-                                       int dim2) {
-    if (dim1 >= ADDLI_MAX_NUM_DIMS || dim2 >= ADDLI_MAX_NUM_DIMS) {
-        Addli__Panic("Can't exceed maximum number of dimensions allowed "
-                     Addli__Str(ADDLI_MAX_NUM_DIMS));
-    }
-
-    Addli_Tensor t_a = ctx->graph.items[a];
-
-    if (dim1 == -1) {
-        dim1 = t_a.ndims - 1;
-    }
-    
-    if (dim2 == -1) {
-        dim2 == t_a.ndims - 1;
-    }
-
-    if (dim1 < 0 || dim2 < 0) {
-        Addli__Panic("Can't have negative dimension index other than -1.");
-    }
-
-    Addli_Tensor t_trans = (Addli_Tensor) {
-        .value = t_a.value,
-        .grad = t_a.grad,
-        .sizes = { 0 },
-        .parents = { a, (uint16_t) ((dim2 << 8) | dim1) },
-        .type = Addli_Tensor_Transpose,
-        .requires_grad = t_a.requires_grad,
-        .ndims = t_a.ndims
-    };
-
-    for (int d = 0; d < t_a.ndims; d++) {
-        t_trans.sizes[d] = t_a.sizes[d];
-    }
-
-    t_trans.sizes[dim1] = t_a.sizes[dim2];
-    t_trans.sizes[dim2] = t_a.sizes[dim1];
-
-    return addli__push_tensor(&ctx->graph, t_trans);
-}
-
-Addli_Tensor_Id addli_tensor_reshape(Addli_Context  *ctx,
-                                     Addli_Tensor_Id a,
-                                     Addli_Tensor_Shape new_shape) {
-    if (new_shape.ndims > ADDLI_MAX_NUM_DIMS) {
-        Addli__Panic("Can't exceed maximum number of dimensions allowed " Addli__Str(ADDLI_MAX_NUM_DIMS));
-    }
-
-    Addli_Tensor t_a = ctx->graph.items[a];
-
-    Addli_Tensor t_reshape = (Addli_Tensor) {
-        .value = t_a.value,
-        .grad = t_a.grad,
-        .sizes = { 0 },
-        .parents = { a, 0 },
-        .type = Addli_Tensor_Reshape,
-        .requires_grad = t_a.requires_grad,
-        .ndims = new_shape.ndims
-    };
-
-    uint32_t nelems = 1;
-    for (int d = 0; d < t_a.ndims; d++) {
-        if (t_a.sizes[d] == -1) continue;
-        nelems *= t_a.sizes[d];
-    }
-
-    int infer_dim = -1;
-    uint32_t new_nelems = 1;
-    for (int d = 0; d < new_shape.ndims; d++) {
-        if (new_shape.sizes[d] == -1 && infer_dim == -1) {
-            infer_dim = d;
-            continue;
-        }
-        else {
-            Addli__Panic("Only one dimension can be infered. Can't pass multiple -1 for reshape.");
-        }
-        t_reshape.sizes[d] = new_shape.sizes[d];
-        new_nelems *= new_shape.sizes[d];
-    }
-
-    if (infer_dim != -1) {
-        t_reshape.sizes[infer_dim] = nelems / new_nelems;
-        new_nelems *= t_reshape.sizes[infer_dim];
-    }
-
-    if (new_nelems != nelems) {
-        Addli__Panic("New dimension sizes must match number of existing elements.");
-    }
-
-    return addli__push_tensor(&ctx->graph, t_reshape);
-}
-
-Addli_Tensor_Id addli_tensor_sum(Addli_Context *ctx,
-                                 Addli_Tensor_Id a,
-                                 int ndims,
-                                 const int dims[ndims],
-                                 bool keep_dims) {
-    Addli_Tensor t_a = ctx->graph.items[a];
-
-    if (ndims > t_a.ndims) {
-        Addli__Panic("Cannot sum over more dimensions than a tensor has.");
-    }
-
-    Addli_Tensor t_sum = (Addli_Tensor) {
-        .value = 0,
-        .grad = 0,
-        .sizes = { 0 },
-        .parents = { a, 0 },
-        .type = Addli_Tensor_Sum,
-        .requires_grad = t_a.requires_grad,
-        .ndims = 0
-    };
-
-    unsigned int mask = 0;
-
-    if (ndims <= 0) {
-        mask = (1U << t_a.ndims) - 1;
-        t_sum.parents[1] = (uint16_t) mask;
-
-        return addli__push_tensor(&ctx->graph, t_sum);
-    }
-
-    for (int d = 0; d < ndims; d++) {
-        if (dims[d] == -1) {
-            mask |=  1U << (t_a.ndims - 1);
-        }
-        else {
-            mask |= 1U << dims[d];
-        }
-    }
-
-    t_sum.parents[1] = (uint16_t) mask;
-
-    if (keep_dims) {
-        t_sum.ndims = t_a.ndims;
-    }
-    else {
-        // TODO: make this cross compiler
-        t_sum.ndims = t_a.ndims - __builtin_popcount(mask);
-    }
-
-    int sum_dim = 0;
-    for (int d = 0; d < t_a.ndims; d++) {
-        if (mask & (1U << d)) {
-            if (keep_dims) t_sum.sizes[sum_dim++] = 1;
-            else continue;
-        }
-        t_sum.sizes[sum_dim++] = t_a.sizes[d];
-    }
-
-    return addli__push_tensor(&ctx->graph, t_sum);
-}
-
-void addli_set_param_value(Addli_Context *ctx,
-                           Addli_Tensor_Id t_id,
-                           const Addli_Float *data) {
-    if (t_id >= ctx->graph.pos) Addli__Panic("Out of bounds index for set param.");
-
-    Addli_Tensor t = ctx->graph.items[t_id];
-
-    if (t.type != Addli_Tensor_Parameter) {
-        Addli__Panic("Cannot set non parameter type tensor's data.");
-    }
-
-    uint32_t nelems = 1;
-    for (int d = 0; d < t.ndims; d++) {
-        nelems *= t.sizes[d];
-    }
-
-    for (uint32_t i = 0; i < nelems; i++) {
-        ctx->param_data.items[t.value + i] = data[i];
-    }
-}
-
 static inline void addli__calc_strides(int ndims,
                                        uint16_t sizes[restrict static ndims],
                                        int result_ndims,
@@ -883,6 +480,9 @@ static inline void addli__calc_strides(int ndims,
         result_ndims --;
     }
 }
+
+
+// ---------- internal tensor computation function implementations ---------------------------------
 
 static inline void addli__compute_relu_on_slice(uint32_t n,
                                                 const Addli_Float values[restrict static n],
@@ -957,7 +557,7 @@ static inline void addli__backward_pow_on_slice(uint32_t n,
     }
 }
 
-// TODO(high-priority): OPTIMIZE!
+// TODO(high-priority): OPTIMIZE
 static inline void addli__compute_matmul_on_slice(uint16_t A_nrows,
                                                   uint16_t A_ncols,
                                                   uint16_t B_nrows,
@@ -1057,6 +657,468 @@ static void addli__advance_coordinates(int ndims,
         *linear_coordinate1 -= strides1[dim] * (global_coordinates[dim] - 1);
         *linear_coordinate2 -= strides2[dim] * (global_coordinates[dim] - 1);
         global_coordinates[dim] = 0;
+    }
+}
+
+
+// ---------- public api function implementations --------------------------------------------------
+
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_from_data(Addli_Context *ctx,
+                                                          uint32_t n,
+                                                          const Addli_Float data[n],
+                                                          Addli_Tensor_Shape shape) {
+    if (shape.ndims > ADDLI_MAX_NUM_DIMS) {
+        Addli__Panic("Can't exceed maximum number of dimensions allowed "
+                     Addli__Str(ADDLI_MAX_NUM_DIMS));
+    }
+
+    Addli_Tensor t = (Addli_Tensor) {
+        .value = 0,
+        .grad = 0,
+        .sizes = { 0 },
+        .parents = { 0, 0 },
+        .type = Addli_Tensor_Parameter,
+        .requires_grad = false,
+        .ndims = shape.ndims
+    };
+
+    uint32_t nelems = 1;
+    for (int d = 0; d < shape.ndims; d++) {
+        t.sizes[d] = shape.sizes[d];
+        nelems *= shape.sizes[d];
+    }
+
+    if (nelems != n) {
+        Addli__Panic("Dimension sizes must match the total number of elements.");
+    }
+
+    t.value = addli__reserve_float(&ctx->param_data, nelems);
+
+    for (uint32_t i = 0; i < nelems; i++) {
+        ctx->param_data.items[t.value + i] = data[i];
+    }
+
+    return addli__push_tensor(&ctx->graph, t);
+}
+
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_zeros(Addli_Context *ctx,
+                                                      Addli_Tensor_Shape shape,
+                                                      bool req_grad) {
+    if (shape.ndims > ADDLI_MAX_NUM_DIMS) {
+        Addli__Panic("Can't exceed maximum number of dimensions allowed "
+                     Addli__Str(ADDLI_MAX_NUM_DIMS));
+    }
+
+    Addli_Tensor t = (Addli_Tensor) {
+        .value = 0,
+        .grad = 0,
+        .sizes = { 0 },
+        .parents = { 0, 0 },
+        .type = Addli_Tensor_Parameter,
+        .requires_grad = req_grad,
+        .ndims = shape.ndims
+    };
+
+    uint32_t nelems = 1;
+    for (int d = 0; d < shape.ndims; d++) {
+        t.sizes[d] = shape.sizes[d];
+        nelems *= shape.sizes[d];
+    }
+
+    t.value = addli__reserve_float(&ctx->param_data, nelems);
+
+    for (uint32_t i = 0; i < nelems; i++) {
+        ctx->param_data.items[t.value + i] = 0.0f;
+    }
+
+    if (req_grad) {
+        t.grad = addli__reserve_float(&ctx->param_data, nelems);
+        for (uint32_t i = 0; i < nelems; i++) {
+            ctx->param_data.items[t.grad + i] = 0.0f;
+        }
+    }
+
+    return addli__push_tensor(&ctx->graph, t);
+}
+
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_ones(Addli_Context *ctx,
+                                                     Addli_Tensor_Shape shape,
+                                                     bool req_grad) {
+    if (shape.ndims > ADDLI_MAX_NUM_DIMS) {
+        Addli__Panic("Can't exceed maximum number of dimensions allowed "
+                     Addli__Str(ADDLI_MAX_NUM_DIMS));
+    }
+
+    Addli_Tensor t = (Addli_Tensor) {
+        .value = 0,
+        .grad = 0,
+        .sizes = { 0 },
+        .parents = { 0, 0 },
+        .type = Addli_Tensor_Parameter,
+        .requires_grad = req_grad,
+        .ndims = shape.ndims
+    };
+
+    uint32_t nelems = 1;
+    for (int d = 0; d < shape.ndims; d++) {
+        t.sizes[d] = shape.sizes[d];
+        nelems *= shape.sizes[d];
+    }
+
+    t.value = addli__reserve_float(&ctx->param_data, nelems);
+
+    for (uint32_t i = 0; i < nelems; i++) {
+        ctx->param_data.items[t.value + i] = 1.0f;
+    }
+
+    if (req_grad) {
+        t.grad = addli__reserve_float(&ctx->param_data, nelems);
+        for (uint32_t i = 0; i < nelems; i++) {
+            ctx->param_data.items[t.grad + i] = 0.0f;
+        }
+    }
+
+    return addli__push_tensor(&ctx->graph, t);
+}
+
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_add(Addli_Context *ctx,
+                                                    Addli_Tensor_Id a,
+                                                    Addli_Tensor_Id b) {
+    if (a >= ctx->graph.pos || b >= ctx->graph.pos) Addli__Panic("Tensor index out of bounds.");
+
+    Addli_Tensor t_a = ctx->graph.items[a];
+    Addli_Tensor t_b = ctx->graph.items[b];
+
+    Addli_Tensor t_add = (Addli_Tensor) {
+        .value = 0,
+        .grad = 0,
+        .sizes = { 0 },
+        .parents = { a, b },
+        .type = Addli_Tensor_Add,
+        .requires_grad = t_a.requires_grad || t_b.requires_grad,
+        .ndims = 0,
+    };
+
+    addli__broacast_dim_sizes_elem_wise(&t_a, &t_b, &t_add);
+
+    return addli__push_tensor(&ctx->graph, t_add);
+}
+
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_sub(Addli_Context *ctx,
+                                                    Addli_Tensor_Id a,
+                                                    Addli_Tensor_Id b) {
+    if (a >= ctx->graph.pos || b >= ctx->graph.pos) Addli__Panic("Tensor index out of bounds.");
+
+    Addli_Tensor t_a = ctx->graph.items[a];
+    Addli_Tensor t_b = ctx->graph.items[b];
+
+    Addli_Tensor t_sub = (Addli_Tensor) {
+        .value = 0,
+        .grad = 0,
+        .sizes = { 0 },
+        .parents = { a, b },
+        .type = Addli_Tensor_Sub,
+        .requires_grad = t_a.requires_grad || t_b.requires_grad,
+        .ndims = 0,
+    };
+
+    addli__broacast_dim_sizes_elem_wise(&t_a, &t_b, &t_sub);
+
+    return addli__push_tensor(&ctx->graph, t_sub);
+}
+
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_mul(Addli_Context *ctx,
+                                                    Addli_Tensor_Id a,
+                                                    Addli_Tensor_Id b) {
+    if (a >= ctx->graph.pos || b >= ctx->graph.pos) Addli__Panic("Tensor index out of bounds.");
+
+    Addli_Tensor t_a = ctx->graph.items[a];
+    Addli_Tensor t_b = ctx->graph.items[b];
+
+    Addli_Tensor t_mul = (Addli_Tensor) {
+        .value = 0,
+        .grad = 0,
+        .sizes = { 0 },
+        .parents = { a, b },
+        .type = Addli_Tensor_Elem_Mul,
+        .requires_grad = t_a.requires_grad || t_b.requires_grad,
+        .ndims = 0,
+    };
+
+    addli__broacast_dim_sizes_elem_wise(&t_a, &t_b, &t_mul);
+
+    return addli__push_tensor(&ctx->graph, t_mul);
+}
+
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_matmul(Addli_Context *ctx,
+                                                       Addli_Tensor_Id a,
+                                                       Addli_Tensor_Id b) {
+    if (a >= ctx->graph.pos || b >= ctx->graph.pos) Addli__Panic("Tensor index out of bounds.");
+
+    Addli_Tensor t_a = ctx->graph.items[a];
+    Addli_Tensor t_b = ctx->graph.items[b];
+
+    if (t_a.ndims < 2 || t_b.ndims < 2) {
+        Addli__Panic("Cannot matmul tensor with dimension less than 2 (not a matrix)");
+    }
+
+    Addli_Tensor t_matmul = (Addli_Tensor) {
+        .value = 0,
+        .grad = 0,
+        .sizes = { 0 },
+        .parents = { a, b },
+        .type = Addli_Tensor_Mat_Mul,
+        .requires_grad = t_a.requires_grad || t_b.requires_grad,
+        .ndims = 0,
+    };
+
+    addli__broadcast_dim_sizes_mat_wise(&t_a, &t_b, &t_matmul);
+
+    return addli__push_tensor(&ctx->graph, t_matmul);
+}
+
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_relu(Addli_Context *ctx, Addli_Tensor_Id a) {
+    if (a >= ctx->graph.pos) Addli__Panic("Tensor index out of bounds.");
+
+    Addli_Tensor t_a = ctx->graph.items[a];
+
+    Addli_Tensor t_relu = (Addli_Tensor) {
+        .value = 0,
+        .grad = 0,
+        .sizes = { 0 },
+        .parents = { a },
+        .type = Addli_Tensor_Relu,
+        .requires_grad = t_a.requires_grad,
+        .ndims = t_a.ndims
+    };
+
+    for (int d = 0; d < t_a.ndims; d++) {
+        t_relu.sizes[d] = t_a.sizes[d];
+    }
+
+    return addli__push_tensor(&ctx->graph, t_relu);
+}
+
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_pow(Addli_Context *ctx,
+                                                    Addli_Tensor_Id a,
+                                                    int16_t pow) {
+    if (a >= ctx->graph.pos) Addli__Panic("Tensor index out of bounds.");
+
+    Addli_Tensor t_a = ctx->graph.items[a];
+
+    Addli_Tensor t_pow = (Addli_Tensor) {
+        .value = 0,
+        .grad = 0,
+        .sizes = { 0 },
+        .parents = { a, (uint16_t) pow },
+        .type = Addli_Tensor_Pow,
+        .requires_grad = t_a.requires_grad,
+        .ndims = t_a.ndims
+    };
+
+    for (int d = 0; d < t_a.ndims; d++) {
+        t_pow.sizes[d] = t_a.sizes[d];
+    }
+
+    return addli__push_tensor(&ctx->graph, t_pow);
+}
+
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_exp(Addli_Context *ctx,
+                                                    Addli_Tensor_Id a) {
+    if (a >= ctx->graph.pos) Addli__Panic("Tensor index out of bounds.");
+
+    Addli_Tensor t_a = ctx->graph.items[a];
+
+    Addli_Tensor t_exp = (Addli_Tensor) {
+        .value = 0,
+        .grad = 0,
+        .sizes = { 0 },
+        .parents = { a },
+        .type = Addli_Tensor_Exp,
+        .requires_grad = t_a.requires_grad,
+        .ndims = t_a.ndims
+    };
+
+    for (int d = 0; d < t_a.ndims; d++) {
+        t_exp.sizes[d] = t_a.sizes[d];
+    }
+
+    return addli__push_tensor(&ctx->graph, t_exp);
+}
+
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_transpose(Addli_Context *ctx,
+                                                          Addli_Tensor_Id a,
+                                                          int dim1,
+                                                          int dim2) {
+    if (dim1 >= ADDLI_MAX_NUM_DIMS || dim2 >= ADDLI_MAX_NUM_DIMS) {
+        Addli__Panic("Can't exceed maximum number of dimensions allowed "
+                     Addli__Str(ADDLI_MAX_NUM_DIMS));
+    }
+
+    Addli_Tensor t_a = ctx->graph.items[a];
+
+    if (dim1 == -1) {
+        dim1 = t_a.ndims - 1;
+    }
+    
+    if (dim2 == -1) {
+        dim2 == t_a.ndims - 1;
+    }
+
+    if (dim1 < 0 || dim2 < 0) {
+        Addli__Panic("Can't have negative dimension index other than -1.");
+    }
+
+    Addli_Tensor t_trans = (Addli_Tensor) {
+        .value = t_a.value,
+        .grad = t_a.grad,
+        .sizes = { 0 },
+        .parents = { a, (uint16_t) ((dim2 << 8) | dim1) },
+        .type = Addli_Tensor_Transpose,
+        .requires_grad = t_a.requires_grad,
+        .ndims = t_a.ndims
+    };
+
+    for (int d = 0; d < t_a.ndims; d++) {
+        t_trans.sizes[d] = t_a.sizes[d];
+    }
+
+    t_trans.sizes[dim1] = t_a.sizes[dim2];
+    t_trans.sizes[dim2] = t_a.sizes[dim1];
+
+    return addli__push_tensor(&ctx->graph, t_trans);
+}
+
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_reshape(Addli_Context  *ctx,
+                                                        Addli_Tensor_Id a,
+                                                        Addli_Tensor_Shape new_shape) {
+    if (new_shape.ndims > ADDLI_MAX_NUM_DIMS) {
+        Addli__Panic("Can't exceed maximum number of dimensions allowed "
+                      Addli__Str(ADDLI_MAX_NUM_DIMS));
+    }
+
+    Addli_Tensor t_a = ctx->graph.items[a];
+
+    Addli_Tensor t_reshape = (Addli_Tensor) {
+        .value = t_a.value,
+        .grad = t_a.grad,
+        .sizes = { 0 },
+        .parents = { a, 0 },
+        .type = Addli_Tensor_Reshape,
+        .requires_grad = t_a.requires_grad,
+        .ndims = new_shape.ndims
+    };
+
+    uint32_t nelems = 1;
+    for (int d = 0; d < t_a.ndims; d++) {
+        if (t_a.sizes[d] == -1) continue;
+        nelems *= t_a.sizes[d];
+    }
+
+    int infer_dim = -1;
+    uint32_t new_nelems = 1;
+    for (int d = 0; d < new_shape.ndims; d++) {
+        if (new_shape.sizes[d] == -1 && infer_dim == -1) {
+            infer_dim = d;
+            continue;
+        }
+        else {
+            Addli__Panic("Only one dimension can be infered. Can't pass multiple -1 for reshape.");
+        }
+        t_reshape.sizes[d] = new_shape.sizes[d];
+        new_nelems *= new_shape.sizes[d];
+    }
+
+    if (infer_dim != -1) {
+        t_reshape.sizes[infer_dim] = nelems / new_nelems;
+        new_nelems *= t_reshape.sizes[infer_dim];
+    }
+
+    if (new_nelems != nelems) {
+        Addli__Panic("New dimension sizes must match number of existing elements.");
+    }
+
+    return addli__push_tensor(&ctx->graph, t_reshape);
+}
+
+Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_sum(Addli_Context *ctx,
+                                                    Addli_Tensor_Id a,
+                                                    int ndims,
+                                                    const int dims[ndims],
+                                                    bool keep_dims) {
+    Addli_Tensor t_a = ctx->graph.items[a];
+
+    if (ndims > t_a.ndims) {
+        Addli__Panic("Cannot sum over more dimensions than a tensor has.");
+    }
+
+    Addli_Tensor t_sum = (Addli_Tensor) {
+        .value = 0,
+        .grad = 0,
+        .sizes = { 0 },
+        .parents = { a, 0 },
+        .type = Addli_Tensor_Sum,
+        .requires_grad = t_a.requires_grad,
+        .ndims = 0
+    };
+
+    unsigned int mask = 0;
+
+    if (ndims <= 0) {
+        mask = (1U << t_a.ndims) - 1;
+        t_sum.parents[1] = (uint16_t) mask;
+
+        return addli__push_tensor(&ctx->graph, t_sum);
+    }
+
+    for (int d = 0; d < ndims; d++) {
+        if (dims[d] == -1) {
+            mask |=  1U << (t_a.ndims - 1);
+        }
+        else {
+            mask |= 1U << dims[d];
+        }
+    }
+
+    t_sum.parents[1] = (uint16_t) mask;
+
+    if (keep_dims) {
+        t_sum.ndims = t_a.ndims;
+    }
+    else {
+        t_sum.ndims = t_a.ndims - Addli_PopCount(mask);
+    }
+
+    int sum_dim = 0;
+    for (int d = 0; d < t_a.ndims; d++) {
+        if (mask & (1U << d)) {
+            if (keep_dims) t_sum.sizes[sum_dim++] = 1;
+            else continue;
+        }
+        t_sum.sizes[sum_dim++] = t_a.sizes[d];
+    }
+
+    return addli__push_tensor(&ctx->graph, t_sum);
+}
+
+Addli_Fn Addli_Api void addli_set_param_value(Addli_Context *ctx,
+                                              Addli_Tensor_Id t_id,
+                                              const Addli_Float *data) {
+    if (t_id >= ctx->graph.pos) Addli__Panic("Out of bounds index for set param.");
+
+    Addli_Tensor t = ctx->graph.items[t_id];
+
+    if (t.type != Addli_Tensor_Parameter) {
+        Addli__Panic("Cannot set non parameter type tensor's data.");
+    }
+
+    uint32_t nelems = 1;
+    for (int d = 0; d < t.ndims; d++) {
+        nelems *= t.sizes[d];
+    }
+
+    for (uint32_t i = 0; i < nelems; i++) {
+        ctx->param_data.items[t.value + i] = data[i];
     }
 }
 
