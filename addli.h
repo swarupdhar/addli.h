@@ -32,6 +32,24 @@
 #   define Addli_Fn
 #endif
 
+#ifndef Addli_Calloc
+#   define Addli_Calloc calloc
+#endif
+
+#ifndef Addli_Realloc
+#   define Addli_Realloc realloc
+#endif
+
+#ifndef Addli_Free
+#   define Addli_Free free
+#endif
+
+#if defined(__GNUC__) || defined(__clang__)
+#   define Addli_PopCount __builtin_popcount
+#elif defined(_MSC_VER)
+#   define Addli_PopCount __popcnt
+#endif
+
 #define Addli__Xstr(a) #a
 #define Addli__Str(a) Addli__Xstr(a)
 
@@ -47,28 +65,11 @@
 #define Addli_Max(a, b) ((a) > (b) ? a : b)
 #define Addli_Min(a, b) ((a) < (b) ? a : b)
 
-#if defined(__GNUC__) || defined(__clang__)
-#   define Addli_PopCount __builtin_popcount
-#elif defined(_MSC_VER)
-#   define Addli_PopCount __popcnt
-#endif
-
-#ifndef Addli_Calloc
-#   define Addli_Calloc calloc
-#endif
-
-#ifndef Addli_Realloc
-#   define Addli_Realloc realloc
-#endif
-
-#ifndef Addli_Free
-#   define Addli_Free free
-#endif
 
 #ifdef Addli_EnableChecks
-#   define Addli_Check(...) __VA_ARGS__
+#   define Addli__Check(...) __VA_ARGS__
 #else
-#   define Addli_Check(...)
+#   define Addli__Check(...)
 #endif
 
 #define Addli__TensorTypeList(X)                                               \
@@ -263,14 +264,14 @@ static Addli_Tensor_Id addli__push_tensor(Addli_Tensor_Array *arr, Addli_Tensor 
         if(!arr->items) Addli__Panic("Could not allocate memory for tensor array.");
     }
 
-    Addli_Check(
+    Addli__Check(
         if (arr->pos == UINT16_MAX) {
             Addli__Panic("Reached maximum number of tensors.");
         }
     );
 
     if (arr->pos >= arr->capacity) {
-        Addli_Check(
+        Addli__Check(
             // if doubling capacity would overflow then make sure we get capped
             // at UINT16_MAX after doubling
             if (arr->capacity & 0x8000 != 0) arr->capacity = UINT16_MAX / 2;
@@ -294,7 +295,7 @@ static uint32_t addli__reserve_float(Addli_Float_Array *arr, uint32_t n) {
         if (!arr->items) Addli__Panic("Could not allocate memory for float array.");
     }
 
-    Addli_Check(
+    Addli__Check(
         if (arr->pos == UINT32_MAX || (uint64_t) arr->pos + (uint64_t) n > (uint64_t) UINT32_MAX)
             Addli__Panic("Reached maximum number of float elements.");
     );
@@ -328,7 +329,7 @@ static uint32_t addli__reserve_float(Addli_Float_Array *arr, uint32_t n) {
 static uint32_t addli__topo_sort(Addli_Tensor_Array *arr,
                                  Addli_Tensor_Id t_id,
                                  Addli_Tensor_Id result[arr->pos]) {
-    Addli_Check(
+    Addli__Check(
         if (t_id >= arr->pos) Addli__Panic("Index out of bounds for topo_sort.");
     );
 
@@ -417,7 +418,7 @@ static void addli__broadcast_dim_sizes_mat_wise(const Addli_Tensor *const restri
     int d_r = Addli_Max(d_a, d_b); 
     result->ndims = d_r;
 
-    Addli_Check(
+    Addli__Check(
         if (t_a->sizes[d_a - 1] != t_b->sizes[d_b - 2]) Addli__Panic("Incompatible matrix sizes");
     );
 
@@ -457,7 +458,7 @@ static inline void addli__calc_strides(int ndims,
                                        uint16_t sizes[restrict static ndims],
                                        int result_ndims,
                                        uint32_t result[restrict static result_ndims]) {
-    Addli_Check(
+    Addli__Check(
         if (ndims > ADDLI_MAX_NUM_DIMS || result_ndims > ADDLI_MAX_NUM_DIMS)
             Addli__Panic("Cannot have tensors with dimension greater than " ADDLI_STR(ADDLI_MAX_NUM_DIMS));
     );
@@ -1125,7 +1126,7 @@ Addli_Fn Addli_Api void addli_set_param_value(Addli_Context *ctx,
 // TODO: explore cache prefetching for computation loops
 void addli_tensor_compute(Addli_Context *ctx,
                           Addli_Tensor_Id t_id) {
-    Addli_Check(
+    Addli__Check(
         if (t_id >= ctx->graph.pos) Addli__Panic("Tensor index out of bounds.");
     );
 
@@ -1367,14 +1368,14 @@ void addli_tensor_compute(Addli_Context *ctx,
 }
 
 void addli_backward(Addli_Context *ctx) {
-    Addli_Check(
+    Addli__Check(
         if (ctx->nordered == 0 || !ctx->topo_ordering)
             Addli__Panic("Need addli_tensor_compute on a tensor before calling addli_backward.");
     );
 
     Addli_Tensor t_last = ctx->graph.items[ctx->topo_ordering[ctx->nordered - 1]];
 
-    Addli_Check(
+    Addli__Check(
         if (!t_last.requires_grad)
             Addli__Panic("Cannot call backward for a tensor that doesn't require gradients.");
         if (t_last.type == Addli_Tensor_Parameter)
