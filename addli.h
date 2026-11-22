@@ -1,3 +1,7 @@
+//TODO: just store the nelems, we are calculating it too many times, forget
+//      fitting multiple tensors in a cache line, we will still fit an entire
+//      tensor in one cache line. Think this is worth not having to calculate
+//      it every time for every op
 #ifndef ADDLI_H
 #define ADDLI_H
 
@@ -182,7 +186,8 @@ static uint32_t addli__topo_sort(Addli_Tensor_Array *arr,
 Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_from_data(Addli_Context      *ctx,
                                                           uint32_t           n,
                                                           const Addli_Float  data[n],
-                                                          Addli_Tensor_Shape shape);
+                                                          Addli_Tensor_Shape shape,
+                                                          bool requires_grad);
 
 Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_zeros(Addli_Context      *ctx,
                                                       Addli_Tensor_Shape shape,
@@ -667,7 +672,8 @@ static void addli__advance_coordinates(int ndims,
 Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_from_data(Addli_Context *ctx,
                                                           uint32_t n,
                                                           const Addli_Float data[n],
-                                                          Addli_Tensor_Shape shape) {
+                                                          Addli_Tensor_Shape shape,
+                                                          bool requires_grad) {
     if (shape.ndims > ADDLI_MAX_NUM_DIMS) {
         Addli__Panic("Can't exceed maximum number of dimensions allowed "
                      Addli__Str(ADDLI_MAX_NUM_DIMS));
@@ -679,7 +685,7 @@ Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_from_data(Addli_Context *ctx,
         .sizes = { 0 },
         .parents = { 0, 0 },
         .type = Addli_Tensor_Parameter,
-        .requires_grad = false,
+        .requires_grad = requires_grad,
         .ndims = shape.ndims
     };
 
@@ -697,6 +703,13 @@ Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_from_data(Addli_Context *ctx,
 
     for (uint32_t i = 0; i < nelems; i++) {
         ctx->param_data.items[t.value + i] = data[i];
+    }
+
+    if (requires_grad) {
+        t.grad = addli__reserve_float(&ctx->param_data, nelems);
+        for (uint32_t i = 0; i < nelems; i++) {
+            ctx->param_data.items[t.grad + i] = 0.0f;
+        }
     }
 
     return addli__push_tensor(&ctx->graph, t);
