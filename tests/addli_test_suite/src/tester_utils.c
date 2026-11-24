@@ -63,3 +63,31 @@ bool read_tensor_data_from_bin_file(FILE *f,
 
     return true;
 }
+
+bool write_tensor_to_bin_file(FILE *f,
+                              const int ndims,
+                              const uint16_t sizes[static restrict ndims],
+                              const uint32_t nelems,
+                              const Addli_Float data[static restrict nelems]) {
+    if (!f) {
+        fprintf(stderr, "Cannot pass a null FILE\n");
+        return false;
+    }
+
+    if(!fwrite(&ndims, sizeof(ndims), 1, f)) {
+        fprintf(stderr, "Error in writing ndims to file\n");
+        return false;
+    }
+
+    if(!fwrite(sizes, sizeof(*sizes), ndims, f)) {
+        fprintf(stderr, "Error in writing sizes to file\n");
+        return false;
+    }
+
+    if(!fwrite(data, sizeof(*data), nelems, f)) {
+        fprintf(stderr, "Error in writing data to file\n");
+        return false;
+    }
+
+    return true;
+}

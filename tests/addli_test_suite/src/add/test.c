@@ -2,7 +2,7 @@
 #include "../tester_utils.c"
 
 
-void generate_forward_and_backward_results(char *input_a_path, char *input_b_path) {
+void run_foward_and_backward_tests(char *input_a_path, char *input_b_path) {
     FILE *input_a_f = fopen(input_a_path, "rb");
     if (!input_a_f) {
         fprintf(stderr, "Error opening %s\n", input_a_path);
@@ -46,18 +46,27 @@ void generate_forward_and_backward_results(char *input_a_path, char *input_b_pat
     Addli_Tensor_Id B = addli_tensor_from_data(&ctx, B_nelems, B_data, B_shape, true);
     Addli_Tensor_Id C = addli_tensor_add(&ctx, A, B);
 
-    Addli_Tensor t_c = ctx.graph.items[C];
-    Addli_Tensor t_a = ctx.graph.items[C];
-    Addli_Tensor t_b = ctx.graph.items[C];
-
     addli_tensor_compute(&ctx, C);
+
+    Addli_Tensor t_c = ctx.graph.items[C];
+    Addli_Tensor t_a = ctx.graph.items[A];
+    Addli_Tensor t_b = ctx.graph.items[B];
 
     uint32_t nelems = 1;
     for (int d = 0; d < t_c.ndims; d++) {
         nelems *= t_c.sizes[d];
     }
 
-    t_c = ctx.graph.items[C];
+    FILE *out_value_f = fopen("output.bin", "wb");
+    if (!out_value_f) goto cleanup;
+    if (!write_tensor_to_bin_file(out_value_f,
+                             t_c.ndims,
+                             t_c.sizes,
+                             nelems,
+                             &ctx.op_data.items[t_c.value])) {
+        fclose(out_value_f);
+        goto cleanup;
+    }
 
     for (uint32_t i = 0; i < nelems; i++) {
         ctx.op_data.items[t_c.grad + i] = 1.0f;
@@ -70,21 +79,39 @@ void generate_forward_and_backward_results(char *input_a_path, char *input_b_pat
         nelems *= t_a.sizes[d];
     }
 
-    printf("[");
-    for (uint32_t i = 0; i < nelems; i++) {
-        printf("%f", ctx.param_data.items[t_a.grad + i]);
-        if (i < nelems - 1) printf(", ");
+    FILE *out_grad_f = fopen("a_grad.bin", "wb");
+    if (!out_grad_f) goto cleanup;
+    if (!write_tensor_to_bin_file(out_grad_f,
+                                  t_a.ndims,
+                                  t_a.sizes,
+                                  nelems,
+                                  &ctx.param_data.items[t_a.grad])) {
+        fclose(out_grad_f);
+        goto cleanup;
     }
-    printf("]\n");
+    fclose(out_grad_f);
+
+    nelems = 1;
+    for (int d = 0; d < t_b.ndims; d++) {
+        nelems *= t_b.sizes[d];
+    }
+
+    out_grad_f = fopen("b_grad.bin", "wb");
+    if (!out_grad_f) goto cleanup;
+    if (!write_tensor_to_bin_file(out_grad_f,
+                                  t_b.ndims,
+                                  t_b.sizes,
+                                  nelems,
+                                  &ctx.param_data.items[t_b.grad])) {
+        fclose(out_grad_f);
+        goto cleanup;
+    }
+    fclose(out_grad_f);
 
 
 cleanup:
-    if (input_a_f) {
-        fclose(input_a_f);
-    }
-    if (input_b_f) {
-        fclose(input_b_f);
-    }
+    if (input_a_f) fclose(input_a_f);
+    if (input_b_f) fclose(input_b_f);
 }
 
 int main(int argc, char **argv) {
@@ -92,9 +119,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Need to provide 2 binary input files containing tensor data.\n");
         return -1;
     }
-
-    generate_forward_and_backward_results(argv[1], argv[2]);
-
+    run_foward_and_backward_tests(argv[1], argv[2]);
     return 0;
 }
 
