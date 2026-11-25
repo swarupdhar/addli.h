@@ -1,7 +1,7 @@
 [project]
 name = "addli-test-suite"
 version = "0.1.0"
-description = "Add your description here"
+description = "Used to test addli's computations against pytorch."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

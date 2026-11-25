@@ -1,5 +1,5 @@
 #define ADDLI_IMPLEMENTATION
-#include "../tester_utils.c"
+#include "./utils.c"
 
 
 void run_foward_and_backward_tests(char *input_a_path, char *input_b_path) {

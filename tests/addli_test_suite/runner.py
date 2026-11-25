@@ -5,6 +5,18 @@ import numpy as np
 import torch
 
 
+def test_add():
+    return
+
+def test_sub():
+    return
+
+def test_mul():
+    return
+
+def test_sum():
+    return
+
 A_sizes = [3, 5, 4]
 B_sizes = [3, 5, 1]
 

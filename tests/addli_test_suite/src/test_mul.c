@@ -1,5 +1,5 @@
 #define ADDLI_IMPLEMENTATION
-#include "../tester_utils.c"
+#include "./utils.c"
 
 
 void run_foward_and_backward_tests(char *input_a_path, char *input_b_path) {
@@ -44,7 +44,7 @@ void run_foward_and_backward_tests(char *input_a_path, char *input_b_path) {
 
     Addli_Tensor_Id A = addli_tensor_from_data(&ctx, A_nelems, A_data, A_shape, true);
     Addli_Tensor_Id B = addli_tensor_from_data(&ctx, B_nelems, B_data, B_shape, true);
-    Addli_Tensor_Id C = addli_tensor_add(&ctx, A, B);
+    Addli_Tensor_Id C = addli_tensor_mul(&ctx, A, B);
 
     addli_tensor_compute(&ctx, C);
 
