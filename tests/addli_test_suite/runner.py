@@ -17,6 +17,9 @@ def test_mul():
 def test_sum():
     return
 
+print("TODO")
+exit(1)
+
 A_sizes = [3, 5, 4]
 B_sizes = [3, 5, 1]
 
