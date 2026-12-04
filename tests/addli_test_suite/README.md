@@ -10,16 +10,7 @@ broadcasting is also tested.
 
 The `runner.py` script compiles each of the `test_*.c` file in the `src`
 directory, generates the necessary inputs for the tests, runs the binary,
-compares the output with the corresponding pytorch operation and reports it.
+compares the output with the corresponding pytorch operation and reports it by
+appending the results to the end of this readme.
 
-# TODO
-
-- [ ] Report the results from the tests in a report.txt file and aggregate the
-  results here
-- [ ] Add a command line param to `run.py` so that we can specify input shapes
-
-# Results
-
-- [ ] Addition: PASSED
-- [ ] Subtraction: PASSED
-- [ ] Elementwise multiplication: PASSED
+## Results
