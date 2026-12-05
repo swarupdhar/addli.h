@@ -170,6 +170,35 @@ def test_mul(A_sizes, B_sizes):
                            check_match(tensor_B.grad, torch.tensor(B_grad_addli)))
 
 
+def test_matmul(A_sizes, B_sizes):
+    os.makedirs(f"build/test_matmul", exist_ok=True)
+
+    rng = np.random.default_rng(73)
+    A = rng.random(size=A_sizes, dtype=np.float32)
+    B = rng.random(size=B_sizes, dtype=np.float32)
+
+    write_ndarray_to_bin(A, "build/test_matmul/input_a.bin")
+    write_ndarray_to_bin(B, "build/test_matmul/input_b.bin")
+
+    compile_test("test_matmul")
+    run_test("test_matmul", ["./input_a.bin", "./input_b.bin"])
+
+    C_addli = read_ndarray_from_bin("build/test_matmul/output.bin")
+    A_grad_addli = read_ndarray_from_bin("build/test_matmul/a_grad.bin")
+    B_grad_addli = read_ndarray_from_bin("build/test_matmul/b_grad.bin")
+
+    tensor_A = torch.tensor(A, dtype=torch.float32, device="cpu", requires_grad=True)
+    tensor_B = torch.tensor(B, dtype=torch.float32, device="cpu", requires_grad=True)
+    tensor_C = torch.matmul(tensor_A, tensor_B)
+
+    tensor_C.backward(torch.ones_like(tensor_C))
+
+    write_result_to_readme("Matmul",
+                           check_match(tensor_C, torch.tensor(C_addli)),
+                           check_match(tensor_A.grad, torch.tensor(A_grad_addli)),
+                           check_match(tensor_B.grad, torch.tensor(B_grad_addli)))
+
+
 def test_sum():
     return
 
@@ -179,4 +208,5 @@ if __name__ == "__main__":
     test_add([3, 4, 5], [1, 4, 5])
     test_sub([3, 4, 5], [1, 4, 5])
     test_mul([3, 4, 5], [1, 4, 5])
+    test_matmul([3, 4, 5], [1, 5, 2])
 
