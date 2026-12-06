@@ -5,7 +5,7 @@ this library is in its infancy. New functionality is being added and API is
 subject to change. Is currently under going testing and internals are likely to
 change.
 
-# Features
+## Features
 
 - STB style single header file libray
 - Zero external dependencies other than the standard c library and `libm` for
@@ -13,7 +13,7 @@ change.
 - Implements most common nd-tensor operations needed for deep learning
   algorithms with automatic gradients
 
-# Design Decisions
+## Design Decisions
 
 Currently the library assumes most functions are being passed correct and
 appropriate data and thus there isn't a lot of parameter checking. To enable
@@ -27,7 +27,7 @@ integer index in the dynamic array list.
 Data for each operation lives in a float arena buffer and persistent data like
 weights, biases or input data lives in separate float buffer.
 
-# Current Configurable Options
+## Current Configurable Options
 
 - Define `Addli_BuildShared` when building a shared library and define
   `Addli_UseShared` when using it from shared library
