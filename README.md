@@ -44,3 +44,11 @@ weights, biases or input data lives in separate float buffer.
   initial capacity of dynamic tensor array
 - Define `ADDLI_FLOAT_ARRAY_INIT_CAP` to a number if you want to change the
   initial capacity of dynamic float arrays
+
+## Todo
+
+- [ ] FIXME: There's a bug in matmul backward pass
+- [ ] FEAT: Add a way load big chunck of data into the `param_data` array and
+  then have a way to index into it as a view in "batch_size" chuncks. This way
+  we won't have to create multiple input tensors over and over again -> maybe
+  add a way to slice / view an existing tensor rather than just reshape

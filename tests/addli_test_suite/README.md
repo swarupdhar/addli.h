@@ -14,23 +14,3 @@ compares the output with the corresponding pytorch operation and reports it by
 appending the results to the end of this readme.
 
 ## Results
-
-- Add
-  Output: Matches exactly
-  Gradients (input A): Matches exactly
-  Gradients (input B): Matches exactly
-
-- Sub
-  Output: Matches exactly
-  Gradients (input A): Matches exactly
-  Gradients (input B): Matches exactly
-
-- Mul
-  Output: Matches exactly
-  Gradients (input A): Matches exactly
-  Gradients (input B): Matches exactly
-
-- Matmul
-  Output: {'exact': False, 'atol': 1.2241930961608887, 'rtol': 3.1720099449157715}
-  Gradients (input A): {'exact': False, 'atol': 13.473366737365723, 'rtol': 0.9660282731056213}
-  Gradients (input B): {'exact': False, 'atol': 2.2822070121765137, 'rtol': 1.2933088541030884}

@@ -2,14 +2,14 @@
 #include "./utils.c"
 
 
-void run_foward_and_backward_tests(char *input_a_path, char *input_b_path) {
+void run_foward_and_backward_tests(char *input_a_path, char *input_b_path, char *input_g_path) {
+    Addli_Context ctx = (Addli_Context){ 0 };
+
     FILE *input_a_f = fopen(input_a_path, "rb");
     if (!input_a_f) {
         fprintf(stderr, "Error opening %s\n", input_a_path);
         return;
     }
-
-    Addli_Context ctx = (Addli_Context){ 0 };
 
     Addli_Tensor_Shape A_shape = (Addli_Tensor_Shape) { 0 };
     uint32_t A_nelems = 0;
@@ -22,7 +22,6 @@ void run_foward_and_backward_tests(char *input_a_path, char *input_b_path) {
                                         &A_data)) {
         goto cleanup;
     }
-
 
     FILE *input_b_f = fopen(input_b_path, "rb");
     if (!input_b_f) {
@@ -39,6 +38,19 @@ void run_foward_and_backward_tests(char *input_a_path, char *input_b_path) {
                                         B_shape.sizes,
                                         &B_nelems,
                                         &B_data)) {
+        goto cleanup;
+    }
+
+    Addli_Tensor_Shape G_shape = (Addli_Tensor_Shape) { 0 };
+    uint32_t G_nelems = 0;
+    Addli_Float *G_data = NULL;
+
+    FILE *input_g_f = fopen(input_g_path, "rb");
+    if (!read_tensor_data_from_bin_file(input_g_f,
+                                        &G_shape.ndims,
+                                        G_shape.sizes,
+                                        &G_nelems,
+                                        &G_data)) {
         goto cleanup;
     }
 
@@ -68,8 +80,8 @@ void run_foward_and_backward_tests(char *input_a_path, char *input_b_path) {
         goto cleanup;
     }
 
-    for (uint32_t i = 0; i < nelems; i++) {
-        ctx.op_data.items[t_c.grad + i] = 1.0f;
+    for (uint32_t i = 0; i < G_nelems; i++) {
+        ctx.op_data.items[t_c.grad + i] = G_data[i];
     }
 
     addli_backward(&ctx);
@@ -112,14 +124,14 @@ void run_foward_and_backward_tests(char *input_a_path, char *input_b_path) {
 cleanup:
     if (input_a_f) fclose(input_a_f);
     if (input_b_f) fclose(input_b_f);
+    if (input_g_f) fclose(input_g_f);
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3) {
+    if (argc != 4) {
         fprintf(stderr, "Need to provide 2 binary input files containing tensor data.\n");
         return -1;
     }
-    run_foward_and_backward_tests(argv[1], argv[2]);
+    run_foward_and_backward_tests(argv[1], argv[2], argv[3]);
     return 0;
 }
-

@@ -465,7 +465,8 @@ static inline void addli__calc_strides(int ndims,
                                        uint32_t result[restrict static result_ndims]) {
     Addli__Check(
         if (ndims > ADDLI_MAX_NUM_DIMS || result_ndims > ADDLI_MAX_NUM_DIMS)
-            Addli__Panic("Cannot have tensors with dimension greater than " ADDLI_STR(ADDLI_MAX_NUM_DIMS));
+            Addli__Panic("Cannot have tensors with dimension greater than "
+                         Addli__Str(ADDLI_MAX_NUM_DIMS));
     );
 
     if (result_ndims == 0) return;
@@ -626,10 +627,6 @@ static inline void addli__compute_t_matmul_on_slice(uint16_t A_nrows,
                                                     const Addli_Float *const restrict A_vals,
                                                     const Addli_Float *const restrict B_vals,
                                                     Addli_Float *const restrict result) {
-    for (uint32_t i = 0; i < A_ncols * B_ncols; i++) {
-        result[i] = 0.0f;
-    }
-
     for (uint32_t result_row = 0; result_row < A_ncols; result_row++) {
         for (uint32_t result_col = 0; result_col < B_ncols; result_col++) {
             uint32_t result_idx = result_row * B_ncols + result_col;
@@ -1362,7 +1359,7 @@ void addli_tensor_compute(Addli_Context *ctx,
                                                    &parent2_values[p2_linear_coord],
                                                    &t_curr_values[batch * result_mat_size]);
 
-                    addli__advance_coordinates(t_curr.ndims,
+                    addli__advance_coordinates(t_curr.ndims - 2,
                                                global_tensor_coord,
                                                t_curr.sizes,
                                                parent1_strides,
@@ -1598,13 +1595,13 @@ void addli_backward(Addli_Context *ctx) {
                 }
 
                 uint32_t result_mat_size = t_curr.sizes[t_curr.ndims - 2] *
-                                              t_curr.sizes[t_curr.ndims - 1];
+                                           t_curr.sizes[t_curr.ndims - 1];
 
                 uint32_t p1_mat_size = t_parent1.sizes[t_parent1.ndims - 2] *
-                                          t_parent1.sizes[t_parent1.ndims - 1];
+                                       t_parent1.sizes[t_parent1.ndims - 1];
 
                 uint32_t p2_mat_size = t_parent2.sizes[t_parent2.ndims - 2] *
-                                          t_parent2.sizes[t_parent2.ndims - 1];
+                                       t_parent2.sizes[t_parent2.ndims - 1];
 
                 uint32_t scratch_idx = addli__reserve_float(
                     &ctx->op_data,
@@ -1629,15 +1626,14 @@ void addli_backward(Addli_Context *ctx) {
                                     t_curr.ndims,
                                     parent2_strides);
 
-
-                for (uint32_t batch = 0; batch < num_batches; batch++) {
+                for (uint64_t batch = 0; batch < num_batches; batch++) {
                     if (t_parent1.requires_grad) {
                         addli__compute_matmul_t_on_slice(t_curr.sizes[t_curr.ndims - 2],
                                                          t_curr.sizes[t_curr.ndims - 1],
                                                          t_parent2.sizes[t_parent2.ndims - 2],
                                                          t_parent2.sizes[t_parent2.ndims - 1],
                                                          &t_curr_grad[batch * result_mat_size],
-                                                         &parent2_grads[p2_linear_coord],
+                                                         &parent2_values[p2_linear_coord],
                                                          scratch_buff);
 
                         for (uint32_t temp = 0; temp < p1_mat_size; temp++) {
@@ -1659,10 +1655,9 @@ void addli_backward(Addli_Context *ctx) {
                         for (uint32_t temp = 0; temp < p2_mat_size; temp++) {
                             parent2_grads[p2_linear_coord + temp] += scratch_buff[temp];
                         }
-
                     }
 
-                    addli__advance_coordinates(t_curr.ndims,
+                    addli__advance_coordinates(t_curr.ndims - 2,
                                                global_tensor_coord,
                                                t_curr.sizes,
                                                parent1_strides,
