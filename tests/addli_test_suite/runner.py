@@ -155,9 +155,9 @@ def test_add(A_sizes, B_sizes):
     os.makedirs(f"build/test_add", exist_ok=True)
 
     rng = np.random.default_rng(SEED)
-    A = rng.random(size=A_sizes, dtype=NPDTYPE)
-    B = rng.random(size=B_sizes, dtype=NPDTYPE)
-    G = rng.random(size=(A + B).shape, dtype=NPDTYPE)
+    A = rng.standard_normal(size=A_sizes, dtype=NPDTYPE)
+    B = rng.standard_normal(size=B_sizes, dtype=NPDTYPE)
+    G = rng.standard_normal(size=(A + B).shape, dtype=NPDTYPE)
 
     write_ndarray_to_bin(A, "build/test_add/input_a.bin")
     write_ndarray_to_bin(B, "build/test_add/input_b.bin")
@@ -192,9 +192,9 @@ def test_sub(A_sizes, B_sizes):
     os.makedirs(f"build/test_sub", exist_ok=True)
 
     rng = np.random.default_rng(SEED)
-    A = rng.random(size=A_sizes, dtype=NPDTYPE)
-    B = rng.random(size=B_sizes, dtype=NPDTYPE)
-    G = rng.random(size=(A - B).shape, dtype=NPDTYPE)
+    A = rng.standard_normal(size=A_sizes, dtype=NPDTYPE)
+    B = rng.standard_normal(size=B_sizes, dtype=NPDTYPE)
+    G = rng.standard_normal(size=(A - B).shape, dtype=NPDTYPE)
 
     write_ndarray_to_bin(A, "build/test_sub/input_a.bin")
     write_ndarray_to_bin(B, "build/test_sub/input_b.bin")
@@ -229,9 +229,9 @@ def test_mul(A_sizes, B_sizes):
     os.makedirs(f"build/test_mul", exist_ok=True)
 
     rng = np.random.default_rng(SEED)
-    A = rng.random(size=A_sizes, dtype=NPDTYPE)
-    B = rng.random(size=B_sizes, dtype=NPDTYPE)
-    G = rng.random(size=(A * B).shape, dtype=NPDTYPE)
+    A = rng.standard_normal(size=A_sizes, dtype=NPDTYPE)
+    B = rng.standard_normal(size=B_sizes, dtype=NPDTYPE)
+    G = rng.standard_normal(size=(A * B).shape, dtype=NPDTYPE)
 
     write_ndarray_to_bin(A, "build/test_mul/input_a.bin")
     write_ndarray_to_bin(B, "build/test_mul/input_b.bin")
@@ -269,9 +269,9 @@ def test_matmul(A_sizes, B_sizes):
     os.makedirs(f"build/test_matmul", exist_ok=True)
 
     rng = np.random.default_rng(SEED)
-    A = rng.random(size=A_sizes, dtype=NPDTYPE)
-    B = rng.random(size=B_sizes, dtype=NPDTYPE)
-    G = rng.random(size=(A @ B).shape, dtype=NPDTYPE)
+    A = rng.standard_normal(size=A_sizes, dtype=NPDTYPE)
+    B = rng.standard_normal(size=B_sizes, dtype=NPDTYPE)
+    G = rng.standard_normal(size=(A @ B).shape, dtype=NPDTYPE)
 
     write_ndarray_to_bin(A, "build/test_matmul/input_a.bin")
     write_ndarray_to_bin(B, "build/test_matmul/input_b.bin")
@@ -294,8 +294,12 @@ def test_matmul(A_sizes, B_sizes):
     print(report_summary_line_md("Matmul",
                                  [A_sizes, B_sizes],
                                  compare(tensor_C, C_addli, tol_matmul(tensor_A, tensor_B)),
-                                 compare(tensor_A.grad, A_grad_addli, tol_matmul(tensor_G, tensor_B.mT)),
-                                 compare(tensor_B.grad, B_grad_addli, tol_matmul(tensor_A.mT, tensor_G))))
+                                 compare(tensor_A.grad, A_grad_addli, tol_matmul(tensor_G,
+                                                                                 tensor_B.mT,
+                                                                                 reduce_to=tensor_A.shape)),
+                                 compare(tensor_B.grad, B_grad_addli, tol_matmul(tensor_A.mT,
+                                                                                 tensor_G,
+                                                                                 reduce_to=tensor_B.shape))))
 
 
 def test_sum():
