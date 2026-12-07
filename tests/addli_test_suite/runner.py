@@ -86,6 +86,14 @@ def tol_sum(x, dim):
 def tol_mean(x, dim):
     return tol_sum(x, dim) / (x.shape[dim] if isinstance(dim, int) else 1)
 
+def tol_elementwise_grad(terms, reduce_to, n_term=1):
+    with torch.no_grad():
+        dims = _reduced_dims(terms.shape, reduce_to)
+        N = 1
+        for d in dims:
+            N *= terms.shape[d]
+        mag = terms.abs().sum(dim=dims) if dims else terms.abs()
+        return (N + n_term) * torch.finfo(terms.dtype).eps * mag.max().item()
 
 def _reduced_dims(full_shape, operand_shape):
     """Dims summed away when a broadcast gradient folds back to its operand's shape."""
@@ -172,8 +180,12 @@ def test_add(A_sizes, B_sizes):
     print(report_summary_line_md("Add",
                                  [A_sizes, B_sizes],
                                  compare(tensor_C, C_addli, tol_pointwise(tensor_C)),
-                                 compare(tensor_A.grad, A_grad_addli, tol_pointwise(tensor_A.grad)),
-                                 compare(tensor_B.grad, B_grad_addli, tol_pointwise(tensor_B.grad))))
+                                 compare(tensor_A.grad,
+                                         A_grad_addli,
+                                         tol_elementwise_grad(tensor_G, tensor_A.shape, n_term=0)),
+                                 compare(tensor_B.grad,
+                                         B_grad_addli,
+                                         tol_elementwise_grad(tensor_G, tensor_B.shape, n_term=0))))
 
 
 def test_sub(A_sizes, B_sizes):
@@ -205,8 +217,12 @@ def test_sub(A_sizes, B_sizes):
     print(report_summary_line_md("Sub",
                                  [A_sizes, B_sizes],
                                  compare(tensor_C, C_addli, tol_pointwise(tensor_C)),
-                                 compare(tensor_A.grad, A_grad_addli, tol_pointwise(tensor_A.grad)),
-                                 compare(tensor_B.grad, B_grad_addli, tol_pointwise(tensor_B.grad))))
+                                 compare(tensor_A.grad,
+                                         A_grad_addli,
+                                         tol_elementwise_grad(tensor_G, tensor_A.shape, n_term=0)),
+                                 compare(tensor_B.grad,
+                                         B_grad_addli,
+                                         tol_elementwise_grad(tensor_G, tensor_B.shape, n_term=0))))
 
 
 def test_mul(A_sizes, B_sizes):
@@ -238,8 +254,16 @@ def test_mul(A_sizes, B_sizes):
     print(report_summary_line_md("Mul",
                                  [A_sizes, B_sizes],
                                  compare(tensor_C, C_addli, tol_pointwise(tensor_C)),
-                                 compare(tensor_A.grad, A_grad_addli, tol_pointwise(tensor_A.grad)),
-                                 compare(tensor_B.grad, B_grad_addli, tol_pointwise(tensor_B.grad))))
+                                 compare(tensor_A.grad,
+                                         A_grad_addli,
+                                         tol_elementwise_grad(tensor_G * tensor_B,
+                                                              tensor_A.shape,
+                                                              n_term=1)),
+                                 compare(tensor_B.grad,
+                                         B_grad_addli,
+                                         tol_elementwise_grad(tensor_G * tensor_A,
+                                                              tensor_B.shape,
+                                                              n_term=1))))
 
 def test_matmul(A_sizes, B_sizes):
     os.makedirs(f"build/test_matmul", exist_ok=True)
@@ -280,20 +304,26 @@ def test_sum():
 
 
 if __name__ == "__main__":
+    print()
     print("|Op | Sizes |Out ULP| Margin |Grad A | Margin | Grad B | Margin |Status|")
     print("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |")
     # --------------------------------------------------------------------------
     test_add([30, 10, 5], [1, 1, 5])
+    test_add([30, 100, 5], [1, 100, 5])
+    test_add([100, 1, 32], [1, 100, 1])
 
     # --------------------------------------------------------------------------
-    test_sub([3, 4, 5], [1, 4, 5])
-    test_sub([3, 1, 5], [1, 4, 5])
+    test_sub([30, 10, 5], [1, 1, 5])
+    test_sub([30, 100, 5], [1, 100, 5])
+    test_sub([100, 1, 32], [1, 100, 1])
 
     # --------------------------------------------------------------------------
-    test_mul([1, 4, 5], [50, 4, 5])
-    test_mul([2, 32, 5], [2, 32, 1])
+    test_mul([30, 10, 5], [1, 1, 5])
+    test_mul([30, 100, 5], [1, 100, 5])
+    test_mul([100, 1, 32], [1, 100, 1])
 
     # --------------------------------------------------------------------------
     test_matmul([1, 4, 5], [1, 5, 2])
     test_matmul([3, 1024, 32], [3, 32, 2])
+    test_matmul([1024, 4, 4], [1, 4, 4])
 
