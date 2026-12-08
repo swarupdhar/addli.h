@@ -13,9 +13,13 @@ directory, generates the necessary inputs for the tests, runs the binary,
 compares the output with the corresponding pytorch operation and prints the
 table below.
 
+This uses `uv` to manage and run the python code. To run the tests either run
+`uv run runner.py` or installing `numpy` and `torch` and running `python
+runner.py` from this directory.
+
 ## Results
 
-|Op | Sizes |Out ULP| Margin |Grad A | Margin | Grad B | Margin |Status|
+|Op|Sizes|Out ULP|Margin|Grad A ULP|Margin|Grad B ULP|Margin|Status|
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
 |Add|`[30, 10, 5],[1, 1, 5]`|0|exact|0|exact|40|2519.970989227295|PASS|
 |Add|`[30, 100, 5],[1, 100, 5]`|0|exact|0|exact|380|31.46170735359192|PASS|

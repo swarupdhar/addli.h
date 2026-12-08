@@ -309,7 +309,7 @@ def test_sum():
 
 if __name__ == "__main__":
     print()
-    print("|Op | Sizes |Out ULP| Margin |Grad A | Margin | Grad B | Margin |Status|")
+    print("|Op|Sizes|Out ULP|Margin|Grad A ULP|Margin|Grad B ULP|Margin|Status|")
     print("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |")
     # --------------------------------------------------------------------------
     test_add([30, 10, 5], [1, 1, 5])
