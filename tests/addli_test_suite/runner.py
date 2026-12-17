@@ -331,6 +331,9 @@ def test_sum(A_sizes, dims, keep_dims):
     C_addli = torch.tensor(read_ndarray_from_bin("build/test_sum/output.bin"), dtype=TDTYPE)
     A_grad_addli = torch.tensor(read_ndarray_from_bin("build/test_sum/a_grad.bin"), dtype=TDTYPE)
 
+    print(tensor_C)
+    print(C_addli)
+
     print(report_summary_line_md("Sum",
                                  [A_sizes, dims],
                                  compare(tensor_C, C_addli, tol_sum(tensor_A, dims)),

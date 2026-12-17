@@ -1125,11 +1125,13 @@ Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_sum(Addli_Context *ctx,
 
     int sum_dim = 0;
     for (int d = 0; d < t_a.ndims; d++) {
-        if (mask & (1U << d)) {
-            if (keep_dims) t_sum.sizes[sum_dim++] = 1;
-            else continue;
+        if ((mask & (1U << d)) && keep_dims) {
+            t_sum.sizes[sum_dim++] = 1;
+            continue;
         }
-        t_sum.sizes[sum_dim++] = t_a.sizes[d];
+        else {
+            t_sum.sizes[sum_dim++] = t_a.sizes[d];
+        }
     }
 
     return addli__push_tensor(&ctx->graph, t_sum);
@@ -1233,6 +1235,10 @@ void addli_tensor_compute(Addli_Context *ctx,
                         parent_nelems *= t_parent.sizes[d];
                     }
 
+                    for (uint32_t i = 0; i < parent_nelems; i++) {
+                        t_curr_values[i] = (Addli_Float) 0;
+                    }
+
                     // check special case where we are summing everything into
                     // a scalar
                     if (t_curr.ndims == 0) {
@@ -1252,7 +1258,7 @@ void addli_tensor_compute(Addli_Context *ctx,
 
                     uint32_t t_curr_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
                     uint32_t stride = 1;
-                    for (int d = t_parent.ndims - 1; d > 0; d--) {
+                    for (int d = t_parent.ndims - 1; d >= 0; d--) {
                         if (mask & (1U << d)) {
                             t_curr_strides[d] = 0;
                         }
@@ -1436,8 +1442,8 @@ void addli_backward(Addli_Context *ctx) {
             Addli__Panic("Cannot do backward pass for parameter tensors.");
     );
 
-    if (t_last.ndims == 0) {
-        ctx->op_data.items[t_last.grad] = 1.0f;
+    if (t_last.ndims == 0 && ctx->op_data.items[t_last.grad] == (Addli_Float) 0) {
+        ctx->op_data.items[t_last.grad] = (Addli_Float) 1.0;
     }
 
     for (uint16_t i = ctx->nordered; i > 0; i--) {
@@ -1490,7 +1496,7 @@ void addli_backward(Addli_Context *ctx) {
 
                     uint32_t t_curr_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
                     uint32_t stride = 1;
-                    for (int d = t_parent.ndims - 1; d > 0; d--) {
+                    for (int d = t_parent.ndims - 1; d >= 0; d--) {
                         if (mask & (1U << d)) {
                             t_curr_strides[d] = 0;
                         }
@@ -1629,23 +1635,6 @@ void addli_backward(Addli_Context *ctx) {
 
                 if (!t_parent1.requires_grad && !t_parent2.requires_grad) break;
 
-                Addli_Float *parent1_values = t_parent1.type == Addli_Tensor_Parameter ?
-                                              &ctx->param_data.items[t_parent1.value] :
-                                              &ctx->op_data.items[t_parent1.value];
-
-                Addli_Float *parent2_values = t_parent2.type == Addli_Tensor_Parameter ?
-                                              &ctx->param_data.items[t_parent2.value] :
-                                              &ctx->op_data.items[t_parent2.value];
-
-                Addli_Float *parent1_grads = t_parent1.type == Addli_Tensor_Parameter ?
-                                             &ctx->param_data.items[t_parent1.grad] :
-                                             &ctx->op_data.items[t_parent1.grad];
-
-                Addli_Float *parent2_grads = t_parent2.type == Addli_Tensor_Parameter ?
-                                             &ctx->param_data.items[t_parent2.grad] :
-                                             &ctx->op_data.items[t_parent2.grad];
-
-
                 uint32_t num_batches = 1;
                 for (int d = 0; d < t_curr.ndims - 2; d++) {
                     num_batches *= t_curr.sizes[d];
@@ -1666,6 +1655,22 @@ void addli_backward(Addli_Context *ctx) {
                 );
 
                 Addli_Float *scratch_buff = &ctx->op_data.items[scratch_idx];
+
+                Addli_Float *parent1_values = t_parent1.type == Addli_Tensor_Parameter ?
+                                              &ctx->param_data.items[t_parent1.value] :
+                                              &ctx->op_data.items[t_parent1.value];
+
+                Addli_Float *parent2_values = t_parent2.type == Addli_Tensor_Parameter ?
+                                              &ctx->param_data.items[t_parent2.value] :
+                                              &ctx->op_data.items[t_parent2.value];
+
+                Addli_Float *parent1_grads = t_parent1.type == Addli_Tensor_Parameter ?
+                                             &ctx->param_data.items[t_parent1.grad] :
+                                             &ctx->op_data.items[t_parent1.grad];
+
+                Addli_Float *parent2_grads = t_parent2.type == Addli_Tensor_Parameter ?
+                                             &ctx->param_data.items[t_parent2.grad] :
+                                             &ctx->op_data.items[t_parent2.grad];
 
                 t_curr_values = &ctx->op_data.items[t_curr.value];
                 t_curr_grad = &ctx->op_data.items[t_curr.grad];
