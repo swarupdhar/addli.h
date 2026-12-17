@@ -19,7 +19,7 @@ runner.py` from this directory.
 
 ## Results
 
-## Results for float
+### Results for float
 
 |Op|Sizes|Out ULP|Margin|Grad A ULP|Margin|Grad B ULP|Margin|Status|
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
@@ -39,9 +39,9 @@ runner.py` from this directory.
 |Sum|`[1, 2, 20, 3],[1]`|0|exact|0|exact|||PASS|
 |Sum|`[1, 35, 20, 11],[1, 2]`|23|1605.1058292388916|0|exact|||PASS|
 |Sum|`[1, 35, 20, 11],[-1]`|16384|11.492959141731262|0|exact|||PASS|
-|Sum|`[1, 35, 20, 11],[0, 1, 2, 3]`|8|46207.95645713806|2122728480|2.4316279122856477|||PASS|
+|Sum|`[1, 35, 20, 11],[0, 1, 2, 3]`|8|46207.95645713806|0|exact|||PASS|
 
-## Results for double
+### Results for double
 
 |Op|Sizes|Out ULP|Margin|Grad A ULP|Margin|Grad B ULP|Margin|Status|
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
@@ -60,5 +60,5 @@ runner.py` from this directory.
 |Sum|`[1, 2, 20, 3],[1, 2]`|32|52.00880443869429|0|exact|||PASS|
 |Sum|`[1, 2, 20, 3],[1]`|0|exact|0|exact|||PASS|
 |Sum|`[1, 35, 20, 11],[1, 2]`|384|1623.649995780264|0|exact|||PASS|
-|Sum|`[1, 35, 20, 11],[-1]`|9219372448294271786|1.1452314865186854e-14|0|exact|||FAIL|
-|Sum|`[1, 35, 20, 11],[0, 1, 2, 3]`|32|11665.510894288524|9216064668850193876|7.627541570094685e-09|||FAIL|
+|Sum|`[1, 35, 20, 11],[-1]`|4096|16.93550203522364|0|exact|||PASS|
+|Sum|`[1, 35, 20, 11],[0, 1, 2, 3]`|32|11665.510894288524|0|exact|||PASS|

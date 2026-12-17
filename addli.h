@@ -1125,8 +1125,8 @@ Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_sum(Addli_Context *ctx,
 
     int sum_dim = 0;
     for (int d = 0; d < t_a.ndims; d++) {
-        if ((mask & (1U << d)) && keep_dims) {
-            t_sum.sizes[sum_dim++] = 1;
+        if ((mask & (1U << d))) {
+            if (keep_dims) t_sum.sizes[sum_dim++] = 1;
             continue;
         }
         else {
@@ -1235,7 +1235,7 @@ void addli_tensor_compute(Addli_Context *ctx,
                         parent_nelems *= t_parent.sizes[d];
                     }
 
-                    for (uint32_t i = 0; i < parent_nelems; i++) {
+                    for (uint32_t i = 0; i < nelems; i++) {
                         t_curr_values[i] = (Addli_Float) 0;
                     }
 
