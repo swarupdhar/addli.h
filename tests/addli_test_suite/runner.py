@@ -8,7 +8,7 @@ import torch
 
 
 SEED = 5
-DTYPE = "float"
+DTYPE = "double"
 
 if DTYPE == "float":
     NPDTYPE = np.float32
@@ -31,6 +31,8 @@ def write_ndarray_to_bin(arr, filename):
 def read_ndarray_from_bin(filename):
     with open(filename, "rb") as f:
         ndims = struct.unpack("i", f.read(4))[0]
+        if ndims == 0:
+            return np.fromfile(f, dtype=NPDTYPE)
         sizes = []
         for _ in range(ndims):
             sizes.append(struct.unpack("H", f.read(2))[0])
@@ -146,9 +148,9 @@ def report_summary_line_md(test_name, sizes, res_out, res_grad_a, res_grad_b):
 
     return (f"|{test_name}|{sizes_str}" +
             f"|{res_out["max_ulp"]}|{margin_str(res_out["margin"])}" +
-            f"|{res_grad_a["max_ulp"]}|{margin_str(res_grad_a["margin"])}" +
-            f"|{res_grad_b["max_ulp"]}|{margin_str(res_grad_b["margin"])}" +
-            ("|PASS|" if all([res_out["pass"], res_grad_a["pass"], res_grad_b["pass"]]) else "|FAIL|"))
+            (f"|{res_grad_a["max_ulp"]}|{margin_str(res_grad_a["margin"])}" if res_grad_a else "||") +
+            (f"|{res_grad_b["max_ulp"]}|{margin_str(res_grad_b["margin"])}" if res_grad_b else "||") +
+            ("|PASS|" if all([res_out["pass"], res_grad_a["pass"] if res_grad_a else True, res_grad_b["pass"] if res_grad_b else True]) else "|FAIL|"))
 
 
 def test_add(A_sizes, B_sizes):
@@ -302,12 +304,44 @@ def test_matmul(A_sizes, B_sizes):
                                                                                  reduce_to=tensor_B.shape))))
 
 
-def test_sum():
-    return
+def test_sum(A_sizes, dims, keep_dims):
+    os.makedirs("build/test_sum", exist_ok=True)
+
+    rng = np.random.default_rng(SEED)
+    A = rng.standard_normal(size=A_sizes, dtype=NPDTYPE)
+    G = rng.standard_normal(size=(np.sum(A, axis=tuple(dims), keepdims=keep_dims)).shape, dtype=NPDTYPE)
+
+    write_ndarray_to_bin(A, "build/test_sum/input_a.bin")
+    write_ndarray_to_bin(G, "build/test_sum/input_g.bin")
+
+    with open("build/test_sum/input_b.bin", "wb") as f:
+        f.write(struct.pack("i", len(dims)))
+        f.write(struct.pack(f"{len(dims)}i", *dims))
+        f.write(struct.pack("i", 1 if keep_dims else 0))
+
+    compile_test("test_sum")
+    run_test("test_sum", ["./input_a.bin", "./input_b.bin", "input_g.bin"])
+
+    tensor_A = torch.tensor(A, dtype=TDTYPE, device="cpu", requires_grad=True)
+    tensor_C = torch.sum(tensor_A, dim=dims, keepdim=keep_dims)
+    tensor_G = torch.tensor(G, dtype=TDTYPE, device="cpu", requires_grad=False)
+
+    tensor_C.backward(tensor_G)
+
+    C_addli = torch.tensor(read_ndarray_from_bin("build/test_sum/output.bin"), dtype=TDTYPE)
+    A_grad_addli = torch.tensor(read_ndarray_from_bin("build/test_sum/a_grad.bin"), dtype=TDTYPE)
+
+    print(report_summary_line_md("Sum",
+                                 [A_sizes, dims],
+                                 compare(tensor_C, C_addli, tol_sum(tensor_A, dims)),
+                                 compare(tensor_A.grad, A_grad_addli, tol_sum(tensor_A.grad, dims)),
+                                 None))
 
 
 
 if __name__ == "__main__":
+    print()
+    print(f"## Results for {DTYPE}")
     print()
     print("|Op|Sizes|Out ULP|Margin|Grad A ULP|Margin|Grad B ULP|Margin|Status|")
     print("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |")
@@ -330,4 +364,11 @@ if __name__ == "__main__":
     test_matmul([1, 4, 5], [1, 5, 2])
     test_matmul([3, 1024, 32], [3, 32, 2])
     test_matmul([1024, 4, 4], [1, 4, 4])
+    
+    # --------------------------------------------------------------------------
+    test_sum([1, 2, 20, 3], [1, 2], False)
+    test_sum([1, 2, 20, 3], [1], False)
+    test_sum([1, 35, 20, 11], [1, 2], False)
+    test_sum([1, 35, 20, 11], [-1], False)
+    test_sum([1, 35, 20, 11], [0, 1, 2, 3], False)
 

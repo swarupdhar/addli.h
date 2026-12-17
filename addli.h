@@ -382,6 +382,13 @@ static uint32_t addli__topo_sort(Addli_Tensor_Array *arr,
     return result_idx;
 }
 
+static void addli__copy_dim_sizes(Addli_Tensor *const restrict t_dest,
+                                  const Addli_Tensor *const restrict t_src) {
+    for (int d = 0; d < t_src->ndims; d++) {
+        t_dest->sizes[d] = t_src->sizes[d];
+    }
+}
+
 static void addli__broacast_dim_sizes_elem_wise(const Addli_Tensor *const restrict t_a,
                                                 const Addli_Tensor *const restrict t_b,
                                                 Addli_Tensor *const restrict result) {
@@ -457,6 +464,16 @@ static void addli__broadcast_dim_sizes_mat_wise(const Addli_Tensor *const restri
         d_b--;
         d_r--;
     }
+}
+
+static inline uint32_t addli__calc_nelems(const Addli_Tensor *const t_a) {
+    uint32_t result = 1;
+
+    for (int d = 0; d < t_a->ndims; d++) {
+        result *= t_a->sizes[d];
+    }
+
+    return result;
 }
 
 static inline void addli__calc_strides(int ndims,
@@ -1073,11 +1090,17 @@ Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_sum(Addli_Context *ctx,
         .ndims = 0
     };
 
-    unsigned int mask = 0;
+    uint16_t mask = 0;
 
+    // If user passes in shorthand for summing all dimensions
     if (ndims <= 0) {
         mask = (1U << t_a.ndims) - 1;
-        t_sum.parents[1] = (uint16_t) mask;
+        t_sum.parents[1] = mask;
+
+        if (keep_dims) {
+            t_sum.ndims = t_a.ndims;
+            for (int d = 0; d < t_sum.ndims; d++) t_sum.sizes[d] = 1;
+        }
 
         return addli__push_tensor(&ctx->graph, t_sum);
     }
@@ -1091,7 +1114,7 @@ Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_sum(Addli_Context *ctx,
         }
     }
 
-    t_sum.parents[1] = (uint16_t) mask;
+    t_sum.parents[1] = mask;
 
     if (keep_dims) {
         t_sum.ndims = t_a.ndims;
@@ -1205,39 +1228,60 @@ void addli_tensor_compute(Addli_Context *ctx,
                                              &ctx->op_data.items[t_parent.value];
 
                 if (t_curr.type == Addli_Tensor_Sum) {
-                    unsigned int mask = (unsigned int) t_curr.parents[1];
-
                     uint32_t parent_nelems = 1;
-                    uint32_t t_curr_stride = 1;
-                    uint32_t t_curr_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
-
-                    for (int d = t_parent.ndims - 1; d >= 0; d--) {
+                    for (int d = 0; d < t_parent.ndims; d++) {
                         parent_nelems *= t_parent.sizes[d];
-
-                        t_curr_strides[d] = (mask & (1U << d))? 0 : t_curr_stride;
-                        t_curr_stride *= t_parent.sizes[d];
                     }
 
-                    uint32_t t_curr_tensor_coordinates[ADDLI_MAX_NUM_DIMS] = { 0 };
-                    uint32_t t_curr_linear_coordinate = 0;
+                    // check special case where we are summing everything into
+                    // a scalar
+                    if (t_curr.ndims == 0) {
+                        for (uint32_t i = 0; i < parent_nelems; i++) {
+                            t_curr_values[0] += parent_values[i];
+                        }
+                        break;
+                    }
+
+                    uint16_t mask = t_curr.parents[1];
+
+                    uint32_t parent_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
+                    addli__calc_strides(t_parent.ndims,
+                                        t_parent.sizes,
+                                        t_parent.ndims,
+                                        parent_strides);
+
+                    uint32_t t_curr_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
+                    uint32_t stride = 1;
+                    for (int d = t_parent.ndims - 1; d > 0; d--) {
+                        if (mask & (1U << d)) {
+                            t_curr_strides[d] = 0;
+                        }
+                        else {
+                            t_curr_strides[d] = stride;
+                            stride *= t_parent.sizes[d];
+                        }
+                    }
+
+                    uint32_t global_coordinates[ADDLI_MAX_NUM_DIMS] = { 0 };
+                    uint32_t parent_linear_coord = 0;
+                    uint32_t t_curr_linear_coord = 0;
 
                     for (uint32_t i = 0; i < parent_nelems; i++) {
-                        t_curr_values[t_curr_linear_coordinate] += parent_values[i];
+                        t_curr_values[t_curr_linear_coord] += parent_values[parent_linear_coord];
 
-                        for (int dim = t_parent.ndims - 1; dim >=0; dim--) {
-                            t_curr_tensor_coordinates[dim]++;
-
-                            if (t_curr_tensor_coordinates[dim] < t_parent.sizes[dim]) {
-                                t_curr_linear_coordinate += t_curr_strides[dim];
+                        for (int d = 0; d < t_parent.ndims; d++) {
+                            global_coordinates[d]++;
+                            if (global_coordinates[d] < t_parent.sizes[d]) {
+                                parent_linear_coord += parent_strides[d];
+                                t_curr_linear_coord += t_curr_strides[d];
                                 break;
                             }
 
-                            t_curr_linear_coordinate -= (t_curr_tensor_coordinates[dim] - 1) *
-                                                        t_curr_strides[dim];
-                            t_curr_tensor_coordinates[dim] = 0;
+                            parent_linear_coord -= (global_coordinates[d] - 1) * parent_strides[d];
+                            t_curr_linear_coord -= (global_coordinates[d] - 1) * t_curr_strides[d];
+                            global_coordinates[d] = 0;
                         }
                     }
-                    break;
                 }
                 else if (t_curr.type == Addli_Tensor_Relu) {
                     addli__compute_relu_on_slice(nelems,
@@ -1431,36 +1475,49 @@ void addli_backward(Addli_Context *ctx) {
 
                 // TODO: think about where we want to move this to its own inlined function or not
                 if (t_curr.type == Addli_Tensor_Sum) {
-                    unsigned int mask = (unsigned int) t_curr.parents[1];
-
                     uint32_t parent_nelems = 1;
-                    uint32_t t_curr_stride = 1;
-                    uint32_t t_curr_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
-
-                    for (int d = t_parent.ndims - 1; d >= 0; d--) {
+                    for (int d = 0; d < t_parent.ndims; d++) {
                         parent_nelems *= t_parent.sizes[d];
-
-                        t_curr_strides[d] = (mask & (1U << d))? 0 : t_curr_stride;
-                        t_curr_stride *= t_parent.sizes[d];
                     }
 
-                    uint32_t t_curr_tensor_coordinates[ADDLI_MAX_NUM_DIMS] = { 0 };
-                    uint32_t t_curr_linear_coordinate = 0;
+                    uint16_t mask = t_curr.parents[1];
+
+                    uint32_t parent_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
+                    addli__calc_strides(t_parent.ndims,
+                                        t_parent.sizes,
+                                        t_parent.ndims,
+                                        parent_strides);
+
+                    uint32_t t_curr_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
+                    uint32_t stride = 1;
+                    for (int d = t_parent.ndims - 1; d > 0; d--) {
+                        if (mask & (1U << d)) {
+                            t_curr_strides[d] = 0;
+                        }
+                        else {
+                            t_curr_strides[d] = stride;
+                            stride *= t_parent.sizes[d];
+                        }
+                    }
+
+                    uint32_t global_coordinates[ADDLI_MAX_NUM_DIMS] = { 0 };
+                    uint32_t parent_linear_coord = 0;
+                    uint32_t t_curr_linear_coord = 0;
 
                     for (uint32_t i = 0; i < parent_nelems; i++) {
-                        parent_grads[i] += t_curr_grad[t_curr_linear_coordinate];
+                        parent_grads[parent_linear_coord] += t_curr_grad[t_curr_linear_coord];
 
-                        for (int dim = t_parent.ndims - 1; dim >=0; dim--) {
-                            t_curr_tensor_coordinates[dim]++;
-
-                            if (t_curr_tensor_coordinates[dim] < t_parent.sizes[dim]) {
-                                t_curr_linear_coordinate += t_curr_strides[dim];
+                        for (int d = 0; d < t_parent.ndims; d++) {
+                            global_coordinates[d]++;
+                            if (global_coordinates[d] < t_parent.sizes[d]) {
+                                parent_linear_coord += parent_strides[d];
+                                t_curr_linear_coord += t_curr_strides[d];
                                 break;
                             }
 
-                            t_curr_linear_coordinate -= (t_curr_tensor_coordinates[dim] - 1) *
-                                                        t_curr_strides[dim];
-                            t_curr_tensor_coordinates[dim] = 0;
+                            parent_linear_coord -= (global_coordinates[d] - 1) * parent_strides[d];
+                            t_curr_linear_coord -= (global_coordinates[d] - 1) * t_curr_strides[d];
+                            global_coordinates[d] = 0;
                         }
                     }
                 }
@@ -1609,6 +1666,9 @@ void addli_backward(Addli_Context *ctx) {
                 );
 
                 Addli_Float *scratch_buff = &ctx->op_data.items[scratch_idx];
+
+                t_curr_values = &ctx->op_data.items[t_curr.value];
+                t_curr_grad = &ctx->op_data.items[t_curr.grad];
 
                 uint16_t global_tensor_coord[ADDLI_MAX_NUM_DIMS] = { 0 };
                 uint32_t parent1_strides[ADDLI_MAX_NUM_DIMS] = { 0 };
