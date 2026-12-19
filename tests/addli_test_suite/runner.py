@@ -144,7 +144,7 @@ def report_summary_line_md(test_name, sizes, res_out, res_grad_a, res_grad_b):
     sizes_str = f"`{sizes[0]},{sizes[1]}`" if len(sizes) == 2 else f"`{sizes[0]}`"
 
     def margin_str(margin):
-        return f"{margin}" if margin != float("inf") else "exact"
+        return f"{margin:.5f}" if margin != float("inf") else "exact"
 
     return (f"|{test_name}|{sizes_str}" +
             f"|{res_out["max_ulp"]}|{margin_str(res_out["margin"])}" +
