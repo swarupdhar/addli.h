@@ -593,7 +593,7 @@ static inline void addli__compute_matmul_on_slice(uint16_t A_nrows,
         for (uint32_t result_col = 0; result_col < B_ncols; result_col++) {
             // result[row, col] = 0
             uint32_t result_idx = result_row * B_ncols + result_col;
-            result[result_idx] = 0.0f;
+            result[result_idx] = 0.0;
 
             // result[row, col] = sum (A[row, k] * B[k, col])
             for (uint32_t k = 0; k < A_ncols; k++) {
@@ -620,7 +620,7 @@ static inline void addli__compute_matmul_t_on_slice(uint16_t A_nrows,
     for (uint32_t result_row = 0; result_row < A_nrows; result_row++) {
         for (uint32_t result_col = 0; result_col < B_nrows; result_col++) {
             uint32_t result_idx = result_row * B_nrows + result_col;
-            result[result_idx] = 0.0f;
+            result[result_idx] = 0.0;
 
             // result[row, col] = sum (A[row, k] * B[col, k])
             for (uint32_t k = 0; k < A_ncols; k++) {
@@ -647,7 +647,7 @@ static inline void addli__compute_t_matmul_on_slice(uint16_t A_nrows,
     for (uint32_t result_row = 0; result_row < A_ncols; result_row++) {
         for (uint32_t result_col = 0; result_col < B_ncols; result_col++) {
             uint32_t result_idx = result_row * B_ncols + result_col;
-            result[result_idx] = 0.0f;
+            result[result_idx] = 0.0;
 
             for (uint32_t k = 0; k < A_nrows; k++) {
                 uint32_t A_idx = k * A_ncols + result_row;
