@@ -203,7 +203,7 @@ int main(int argc, char **argv) {
     }
 
     const uint16_t batch_size = 100;
-    const uint16_t hidden_dim = 100;
+    const uint16_t hidden_dim = 64;
     const uint16_t in_dim = 28 * 28;
     const uint16_t out_dim = 10;
     const uint32_t num_epochs = 100;
@@ -293,21 +293,25 @@ int main(int argc, char **argv) {
             for (uint32_t k = 0; k < in_dim * hidden_dim; k++) {
                 ctx.param_data.items[ctx.graph.items[w1].value + k] -=
                     learning_rate * ctx.param_data.items[ctx.graph.items[w1].grad + k];
+                ctx.param_data.items[ctx.graph.items[w1].grad + k] = 0.0;
             }
 
             for (uint32_t k = 0; k < 1 * hidden_dim; k++) {
                 ctx.param_data.items[ctx.graph.items[b1].value + k] -=
                     learning_rate * ctx.param_data.items[ctx.graph.items[b1].grad + k];
+                ctx.param_data.items[ctx.graph.items[b1].grad + k] = 0.0;
             }
 
             for (uint32_t k = 0; k < hidden_dim * out_dim; k++) {
                 ctx.param_data.items[ctx.graph.items[w2].value + k] -=
                     learning_rate * ctx.param_data.items[ctx.graph.items[w2].grad + k];
+                ctx.param_data.items[ctx.graph.items[w2].grad + k] = 0.0;
             }
 
             for (uint32_t k = 0; k < 1 * out_dim; k++) {
                 ctx.param_data.items[ctx.graph.items[b2].value + k] -=
                     learning_rate * ctx.param_data.items[ctx.graph.items[b2].grad + k];
+                ctx.param_data.items[ctx.graph.items[b2].grad + k] = 0.0;
             }
 
             epoch_loss += ctx.op_data.items[ctx.graph.items[loss].value];
