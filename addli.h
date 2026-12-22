@@ -542,7 +542,7 @@ static inline void addli__backward_exp_on_slice(uint32_t n,
 }
 
 static inline void addli__compute_pow_on_slice(uint32_t n,
-                                               Addli_Float values[restrict static n],
+                                               const Addli_Float values[restrict static n],
                                                int16_t exponent,
                                                Addli_Float result[restrict static n]) {
     for (uint32_t i = 0; i < n; i++) {
@@ -568,12 +568,26 @@ static inline void addli__compute_pow_on_slice(uint32_t n,
 
 static inline void addli__backward_pow_on_slice(uint32_t n,
                                                 const Addli_Float in_grads[restrict static n],
-                                                const Addli_Float values[restrict static n],
                                                 const Addli_Float bases[restrict static n],
                                                 int16_t exponent,
                                                 Addli_Float result[restrict static n]) {
+    if (exponent == 0) {
+        for (uint32_t i = 0; i < n; i++) {
+            result[i] = 0.0;
+        }
+        return;
+    }
+    else if (exponent == 1) {
+        for (uint32_t i = 0; i < n; i++) {
+            result[i] = 1.0;
+        }
+        return;
+    }
+
+    addli__compute_pow_on_slice(n, bases, exponent - 1, result);
+
     for (uint32_t i = 0; i < n; i++) {
-        result[i] = in_grads[i] * exponent * (values[i] / bases[i]);
+        result[i] *= in_grads[i] * exponent;
     }
 }
 
@@ -1544,7 +1558,6 @@ void addli_backward(Addli_Context *ctx) {
                     int16_t exponent = (int16_t) ctx->graph.items[t_id].parents[1];
                     addli__backward_pow_on_slice(nelems,
                                                  t_curr_grad,
-                                                 t_curr_values,
                                                  parent_values,
                                                  exponent,
                                                  parent_grads);
