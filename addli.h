@@ -1,7 +1,3 @@
-//TODO: just store the nelems, we are calculating it too many times, forget
-//      fitting multiple tensors in a cache line, we will still fit an entire
-//      tensor in one cache line. Think this is worth not having to calculate
-//      it every time for every op
 #ifndef ADDLI_H
 #define ADDLI_H
 
@@ -927,6 +923,9 @@ Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_relu(Addli_Context *ctx, Addli_T
     return addli__push_tensor(&ctx->graph, t_relu);
 }
 
+/*
+ * Compute integer power of tensor items elementwise
+ */
 Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_pow(Addli_Context *ctx,
                                                     Addli_Tensor_Id a,
                                                     int16_t pow) {
@@ -990,7 +989,7 @@ Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_transpose(Addli_Context *ctx,
     }
     
     if (dim2 == -1) {
-        dim2 == t_a.ndims - 1;
+        dim2 = t_a.ndims - 1;
     }
 
     if (dim1 < 0 || dim2 < 0) {
@@ -1037,9 +1036,11 @@ Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_reshape(Addli_Context  *ctx,
         .ndims = new_shape.ndims
     };
 
+    Addli__Panic("TODO this is definitely bugged so fix it");
+
     uint32_t nelems = 1;
-    for (int d = 0; d < t_a.ndims; d++) {
-        if (t_a.sizes[d] == -1) continue;
+    for (int d = 0; d < new_shape.ndims; d++) {
+        if (new_shape.sizes[d] == -1) continue;
         nelems *= t_a.sizes[d];
     }
 
@@ -1672,6 +1673,8 @@ void addli_backward(Addli_Context *ctx) {
                                              &ctx->param_data.items[t_parent2.grad] :
                                              &ctx->op_data.items[t_parent2.grad];
 
+                // reassign pointers to the values and grads for current node
+                // since `addli__reserve_float` might have caused a realloc
                 t_curr_values = &ctx->op_data.items[t_curr.value];
                 t_curr_grad = &ctx->op_data.items[t_curr.grad];
 
