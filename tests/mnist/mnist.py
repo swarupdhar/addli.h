@@ -74,6 +74,6 @@ for epoch in range(num_epochs):
         epoch_loss += loss.item()
 
     if epoch % 10 == 0:
-        print(f"Epoch {epoch + 1} / {num_epochs} | Total loss: {epoch_loss:8.4f}")
+        print(f"Epoch {epoch + 1:3} / {num_epochs} | Total loss: {epoch_loss:16.4f}")
 
-print(f"Epoch {epoch + 1} / {num_epochs} | Total loss: {epoch_loss:8.4f}")
+print(f"Epoch {epoch + 1:3} / {num_epochs} | Total loss: {epoch_loss:16.4f}")

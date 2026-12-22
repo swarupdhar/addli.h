@@ -281,8 +281,9 @@ int main(int argc, char **argv) {
     printf("Initial loss: %f\n", ctx.op_data.items[ctx.graph.items[loss].value]);
 
 
+    Addli_Float epoch_loss = 0.0;
     for (int epoch = 0; epoch < num_epochs; epoch++) {
-        Addli_Float epoch_loss = 0.0;
+        epoch_loss = 0.0;
 
         for (int i = 0; i < x_train_shape.sizes[0]; i += batch_size) {
             ctx.graph.items[x].value = ctx.graph.items[x_train].value + (i * in_dim);
@@ -316,16 +317,16 @@ int main(int argc, char **argv) {
 
             epoch_loss += ctx.op_data.items[ctx.graph.items[loss].value];
         }
-        if (epoch % 10 == 0) printf("Epoch %d / %d | Total loss: %8.4f\n",
+        if (epoch % 10 == 0) printf("Epoch %3d / %d | Total loss: %16.4f\n",
                                     epoch + 1,
                                     num_epochs,
                                     epoch_loss);
     }
 
-    printf("Epoch %d / %d | Total loss: %8.4f\n",
+    printf("Epoch %d / %d | Total loss: %16.4f\n",
            num_epochs,
            num_epochs,
-           ctx.op_data.items[ctx.graph.items[loss].value]);
+           epoch_loss);
 
 
     return 0;
