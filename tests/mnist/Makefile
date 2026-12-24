@@ -5,11 +5,13 @@ PYTHON := $(VENV_DIR)/bin/python
 
 MNIST_URL ?= https://storage.googleapis.com/tensorflow/tf-keras-datasets/mnist.npz
 
+CFLAGS := -Wall -Werror -Wno-unused-function -Wno-unused-parameter -Wno-unused-variable
+
 
 .PHONY: data venv inspect run-torch clean
 
 mnist: mnist.c ../../addli.h
-	gcc -O3 -march=native -Wall -Werror -Wno-unused-function -Wno-unused-parameter -Wno-unused-variable $< -o $@ -lm
+	gcc $(CFLAGS) -O3 -march=native -ffp-contract=off $< -o $@ -lm
 
 data: $(DATA_DIR)/mnist.npz
 
