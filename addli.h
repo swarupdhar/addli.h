@@ -7,6 +7,10 @@
 #include <stdio.h>
 #include <math.h>
 
+#if defined(Addli_EnableAVX256)
+#   include <immintrin.h>
+#endif
+
 #if defined(_MSC_VER)
 #   include <intrin.h>
 #endif
@@ -132,11 +136,11 @@ typedef struct {
     uint16_t     pos;
 } Addli_Tensor_Array;
 
-#ifndef Addli_FloatType
-#   define Addli_FloatType float
+#if defined(Addli_UseDoublePrecision)
+    typedef double Addli_Float;
+#else
+    typedef float Addli_Float;
 #endif
-
-typedef Addli_FloatType Addli_Float;
 
 #ifndef ADDLI_FLOAT_ARRAY_INIT_CAP
 #   define ADDLI_FLOAT_ARRAY_INIT_CAP 128
@@ -245,6 +249,8 @@ void addli_backward(Addli_Context *ctx);
 
 
 // ---------- Utility functions --------------------------------------------------------------------
+Addli_Fn Addli_Api uint32_t addli_numel(Addli_Context *ctx, Addli_Tensor_Id tid);
+
 Addli_Fn Addli_Api void addli_print_graphviz(FILE* file,
                                              Addli_Context ctx);
 
@@ -317,10 +323,9 @@ static uint32_t addli__reserve_float(Addli_Float_Array *arr, uint32_t n) {
 
         // if going up would overflow just cap it at max
         arr->capacity = capacity? capacity : UINT32_MAX;
+        arr->items = (Addli_Float*) Addli_Realloc(arr->items, arr->capacity * sizeof(Addli_Float));
+        if (!arr->items) Addli__Panic("Could not allocate memory for float array.");
     }
-
-    arr->items = (Addli_Float*) Addli_Realloc(arr->items, arr->capacity * sizeof(Addli_Float));
-    if (!arr->items) Addli__Panic("Could not allocate memory for float array.");
 
     uint32_t pos = arr->pos;
     arr->pos += n;
@@ -378,7 +383,7 @@ static uint32_t addli__topo_sort(Addli_Tensor_Array *arr,
     return result_idx;
 }
 
-static void addli__copy_dim_sizes(Addli_Tensor *const restrict t_dest,
+static inline void addli__copy_dim_sizes(Addli_Tensor *const restrict t_dest,
                                   const Addli_Tensor *const restrict t_src) {
     for (int d = 0; d < t_src->ndims; d++) {
         t_dest->sizes[d] = t_src->sizes[d];
@@ -462,14 +467,11 @@ static void addli__broadcast_dim_sizes_mat_wise(const Addli_Tensor *const restri
     }
 }
 
-static inline uint32_t addli__calc_nelems(const Addli_Tensor *const t_a) {
-    uint32_t result = 1;
-
-    for (int d = 0; d < t_a->ndims; d++) {
-        result *= t_a->sizes[d];
-    }
-
-    return result;
+static inline uint32_t addli__calc_nelems(int ndims,
+                                          uint16_t sizes[restrict static ndims]) {
+    uint32_t nelems = 1;
+    for (int d = 0; d < ndims; d++) nelems *= sizes[d];
+    return nelems;
 }
 
 static inline void addli__calc_strides(int ndims,
@@ -591,42 +593,104 @@ static inline void addli__backward_pow_on_slice(uint32_t n,
     }
 }
 
-// TODO(high-priority): OPTIMIZE
-static inline void addli__compute_matmul_on_slice(uint16_t A_nrows,
-                                                  uint16_t A_ncols,
-                                                  uint16_t B_nrows,
-                                                  uint16_t B_ncols,
-                                                  Addli_Float const *const restrict A_vals,
-                                                  Addli_Float const *const restrict B_vals,
-                                                  Addli_Float *const restrict result) {
-    for (uint32_t result_row = 0; result_row < A_nrows; result_row++) {
-        for (uint32_t result_col = 0; result_col < B_ncols; result_col++) {
-            // result[row, col] = 0
-            uint32_t result_idx = result_row * B_ncols + result_col;
-            result[result_idx] = 0.0;
+#ifdef Addli_EnableAVX256
 
-            // result[row, col] = sum (A[row, k] * B[k, col])
-            for (uint32_t k = 0; k < A_ncols; k++) {
-                uint32_t A_idx = result_row * A_ncols + k;
-                uint32_t B_idx = k * B_ncols + result_col;
+static inline void addli__compute_matmul(const uint16_t M,
+                                         const uint16_t K,
+                                         const uint16_t N,
+                                         const Addli_Float *const restrict A_vals,
+                                         const Addli_Float *const restrict B_vals,
+                                         Addli_Float *const restrict result) {
+#define A(i, j) A_vals[(i) * K + (j)]
+#define B(i, j) B_vals[(i) * N + (j)]
+#define C(i, j) result[(i) * N + (j)]
+    for (uint32_t i = 0; i < M * N; i++) result[i] = 0.0;
 
-                result[result_idx] += A_vals[A_idx] * B_vals[B_idx];
+    __m256 a0;
+    __m256 b0; __m256 b1;
+    __m256 c0; __m256 c1;
+
+    uint32_t col = 0;
+    for (uint32_t row = 0; row < M; row++) {
+
+        for ( ; col + 16 <= N; col += 16) {
+
+            c0 = _mm256_loadu_ps(&result[row * N + (col + 0)]);
+            c1 = _mm256_loadu_ps(&result[row * N + (col + 8)]);
+
+            for (uint32_t k = 0; k < K; k++) {
+                a0 = _mm256_broadcast_ss(&A_vals[row * K + k]);
+                b0 = _mm256_loadu_ps(&B_vals[k * N + col]);
+                b1 = _mm256_loadu_ps(&B_vals[k * N + (col + 8)]);
+
+                c0 = _mm256_fmadd_ps(a0, b0, c0);
+                c1 = _mm256_fmadd_ps(a0, b1, c1);
+            }
+
+            _mm256_storeu_ps(&result[row * N + (col + 0)], c0);
+            _mm256_storeu_ps(&result[row * N + (col + 8)], c1);
+
+        }
+
+    }
+
+    if (col < N) {
+        for (uint32_t row = 0; row < M; row++) {
+            for (uint32_t k = 0; k < K; k++) {
+                for ( ; col < N; col++) {
+                    C(row, col) += A(row, k) * B(k, col);
+                }
             }
         }
     }
+
+#undef A
+#undef B
+#undef C
 }
+
+#else
+
+
+static inline void addli__compute_matmul(uint16_t M,
+                                         uint16_t K,
+                                         uint16_t N,
+                                         Addli_Float const *const restrict A_vals,
+                                         Addli_Float const *const restrict B_vals,
+                                         Addli_Float *const restrict result) {
+#define A(i, j) A_vals[(i) * K + (j)]
+#define B(i, j) B_vals[(i) * N + (j)]
+#define C(i, j) result[(i) * N + (j)]
+
+    // naive
+    for (uint32_t i = 0; i < M * N; i++) C(0, i) = 0.0;
+
+    for (uint32_t row = 0; row < M; row++) {
+        for (uint32_t k = 0; k < K; k++) {
+            for (uint32_t col = 0; col < N; col++) {
+                C(row, col) += A(row, k) * B(k, col);
+            }
+        }
+    }
+
+#undef A
+#undef B
+#undef C
+}
+
+#endif
 
 /**
  * This computes A @ B^T
  * TODO(high-priority): OPTIMIZE
  */
-static inline void addli__compute_matmul_t_on_slice(uint16_t A_nrows,
-                                                    uint16_t A_ncols,
-                                                    uint16_t B_nrows,
-                                                    uint16_t B_ncols,
-                                                    Addli_Float const *const restrict A_vals,
-                                                    Addli_Float const *const restrict B_vals,
-                                                    Addli_Float *const restrict result) {
+static inline void addli__compute_matmul_t(uint16_t A_nrows,
+                                           uint16_t A_ncols,
+                                           uint16_t B_nrows,
+                                           uint16_t B_ncols,
+                                           Addli_Float const *const restrict A_vals,
+                                           Addli_Float const *const restrict B_vals,
+                                           Addli_Float *const restrict result) {
     for (uint32_t result_row = 0; result_row < A_nrows; result_row++) {
         for (uint32_t result_col = 0; result_col < B_nrows; result_col++) {
             uint32_t result_idx = result_row * B_nrows + result_col;
@@ -647,23 +711,24 @@ static inline void addli__compute_matmul_t_on_slice(uint16_t A_nrows,
  * This computes A^T @ B
  * TODO(high-priority): OPTIMIZE
  */
-static inline void addli__compute_t_matmul_on_slice(uint16_t A_nrows,
-                                                    uint16_t A_ncols,
-                                                    uint16_t B_nrows,
-                                                    uint16_t B_ncols,
-                                                    const Addli_Float *const restrict A_vals,
-                                                    const Addli_Float *const restrict B_vals,
-                                                    Addli_Float *const restrict result) {
-    for (uint32_t result_row = 0; result_row < A_ncols; result_row++) {
-        for (uint32_t result_col = 0; result_col < B_ncols; result_col++) {
-            uint32_t result_idx = result_row * B_ncols + result_col;
-            result[result_idx] = 0.0;
+static inline void addli__compute_t_matmul(uint16_t A_nrows,
+                                           uint16_t A_ncols,
+                                           uint16_t B_nrows,
+                                           uint16_t B_ncols,
+                                           const Addli_Float *const restrict A_vals,
+                                           const Addli_Float *const restrict B_vals,
+                                           Addli_Float *const restrict result) {
+    for (uint64_t i = 0; i < (uint64_t) A_ncols * B_ncols; i++) result[i] = 0.0;
 
-            for (uint32_t k = 0; k < A_nrows; k++) {
-                uint32_t A_idx = k * A_ncols + result_row;
-                uint32_t B_idx = k * B_ncols + result_col;
+    for (uint32_t k = 0; k < A_nrows; k++) {
+        const Addli_Float *const restrict B_row = &B_vals[k * B_ncols];
 
-                result[result_idx] += A_vals[A_idx] * B_vals[B_idx];
+        for (uint32_t result_row = 0; result_row < A_ncols; result_row++) {
+            const Addli_Float a = A_vals[k * A_ncols + result_row];
+            Addli_Float *const restrict r = &result[result_row * B_ncols];
+
+            for (uint32_t result_col = 0; result_col < B_ncols; result_col++) {
+                r[result_col] += a * B_row[result_col];
             }
         }
     }
@@ -693,6 +758,13 @@ static void addli__advance_coordinates(int ndims,
 
 // ---------- public api function implementations --------------------------------------------------
 
+Addli_Fn Addli_Api uint32_t addli_numel(Addli_Context *ctx,
+                                        Addli_Tensor_Id tid) {
+    if (tid >= ctx->graph.pos) Addli__Panic("Tensor index out of bounds.");
+    Addli_Tensor t = ctx->graph.items[tid];
+    return addli__calc_nelems(t.ndims, t.sizes);
+}
+
 Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_from_data(Addli_Context *ctx,
                                                           uint32_t n,
                                                           const Addli_Float data[n],
@@ -713,11 +785,7 @@ Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_from_data(Addli_Context *ctx,
         .ndims = shape.ndims
     };
 
-    uint32_t nelems = 1;
-    for (int d = 0; d < shape.ndims; d++) {
-        t.sizes[d] = shape.sizes[d];
-        nelems *= shape.sizes[d];
-    }
+    uint32_t nelems = addli__calc_nelems(shape.ndims, shape.sizes);
 
     if (nelems != n) {
         Addli__Panic("Dimension sizes must match the total number of elements.");
@@ -930,9 +998,7 @@ Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_relu(Addli_Context *ctx, Addli_T
         .ndims = t_a.ndims
     };
 
-    for (int d = 0; d < t_a.ndims; d++) {
-        t_relu.sizes[d] = t_a.sizes[d];
-    }
+    addli__copy_dim_sizes(&t_relu, &t_a);
 
     return addli__push_tensor(&ctx->graph, t_relu);
 }
@@ -957,9 +1023,7 @@ Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_pow(Addli_Context *ctx,
         .ndims = t_a.ndims
     };
 
-    for (int d = 0; d < t_a.ndims; d++) {
-        t_pow.sizes[d] = t_a.sizes[d];
-    }
+    addli__copy_dim_sizes(&t_pow, &t_a);
 
     return addli__push_tensor(&ctx->graph, t_pow);
 }
@@ -980,9 +1044,7 @@ Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_exp(Addli_Context *ctx,
         .ndims = t_a.ndims
     };
 
-    for (int d = 0; d < t_a.ndims; d++) {
-        t_exp.sizes[d] = t_a.sizes[d];
-    }
+    addli__copy_dim_sizes(&t_exp, &t_a);
 
     return addli__push_tensor(&ctx->graph, t_exp);
 }
@@ -1020,9 +1082,7 @@ Addli_Fn Addli_Api Addli_Tensor_Id addli_tensor_transpose(Addli_Context *ctx,
         .ndims = t_a.ndims
     };
 
-    for (int d = 0; d < t_a.ndims; d++) {
-        t_trans.sizes[d] = t_a.sizes[d];
-    }
+    addli__copy_dim_sizes(&t_trans, &t_a);
 
     t_trans.sizes[dim1] = t_a.sizes[dim2];
     t_trans.sizes[dim2] = t_a.sizes[dim1];
@@ -1163,17 +1223,13 @@ Addli_Fn Addli_Api void addli_set_param_value(Addli_Context *ctx,
         Addli__Panic("Cannot set non parameter type tensor's data.");
     }
 
-    uint32_t nelems = 1;
-    for (int d = 0; d < t.ndims; d++) {
-        nelems *= t.sizes[d];
-    }
+    uint32_t nelems = addli__calc_nelems(t.ndims, t.sizes);
 
     for (uint32_t i = 0; i < nelems; i++) {
         ctx->param_data.items[t.value + i] = data[i];
     }
 }
 
-// TODO: explore cache prefetching for computation loops
 void addli_tensor_compute(Addli_Context *ctx,
                           Addli_Tensor_Id t_id) {
     Addli__Check(
@@ -1211,10 +1267,8 @@ void addli_tensor_compute(Addli_Context *ctx,
             continue;
         }
 
-        uint32_t nelems = 1;
-        for (int d = 0; d < ctx->graph.items[idx].ndims; d++) {
-            nelems *= ctx->graph.items[idx].sizes[d];
-        }
+        uint32_t nelems = addli__calc_nelems(ctx->graph.items[idx].ndims,
+                                             ctx->graph.items[idx].sizes);
 
         ctx->graph.items[idx].value = addli__reserve_float(&ctx->op_data, nelems);
 
@@ -1245,10 +1299,7 @@ void addli_tensor_compute(Addli_Context *ctx,
                                              &ctx->op_data.items[t_parent.value];
 
                 if (t_curr.type == Addli_Tensor_Sum) {
-                    uint32_t parent_nelems = 1;
-                    for (int d = 0; d < t_parent.ndims; d++) {
-                        parent_nelems *= t_parent.sizes[d];
-                    }
+                    uint32_t parent_nelems = addli__calc_nelems(t_parent.ndims, t_parent.sizes);
 
                     for (uint32_t i = 0; i < nelems; i++) {
                         t_curr_values[i] = (Addli_Float) 0;
@@ -1416,13 +1467,12 @@ void addli_tensor_compute(Addli_Context *ctx,
                                     parent2_strides);
 
                 for (uint32_t batch = 0; batch < num_batches; batch++) {
-                    addli__compute_matmul_on_slice(t_parent1.sizes[t_parent1.ndims - 2],
-                                                   t_parent1.sizes[t_parent1.ndims - 1],
-                                                   t_parent2.sizes[t_parent2.ndims - 2],
-                                                   t_parent2.sizes[t_parent2.ndims - 1],
-                                                   &parent1_values[p1_linear_coord],
-                                                   &parent2_values[p2_linear_coord],
-                                                   &t_curr_values[batch * result_mat_size]);
+                    addli__compute_matmul(t_parent1.sizes[t_parent1.ndims - 2],
+                                          t_parent1.sizes[t_parent1.ndims - 1],
+                                          t_parent2.sizes[t_parent2.ndims - 1],
+                                          &parent1_values[p1_linear_coord],
+                                          &parent2_values[p2_linear_coord],
+                                          &t_curr_values[batch * result_mat_size]);
 
                     addli__advance_coordinates(t_curr.ndims - 2,
                                                global_tensor_coord,
@@ -1470,10 +1520,7 @@ void addli_backward(Addli_Context *ctx) {
         Addli_Float *t_curr_values = &ctx->op_data.items[t_curr.value];
         Addli_Float *t_curr_grad = &ctx->op_data.items[t_curr.grad];
 
-        uint32_t nelems = 1;
-        for (int d = 0; d < t_curr.ndims; d++) {
-            nelems *= t_curr.sizes[d];
-        }
+        uint32_t nelems = addli__calc_nelems(t_curr.ndims, t_curr.sizes);
 
         switch(t_curr.type) {
             case Addli_Tensor_Parameter:
@@ -1709,13 +1756,13 @@ void addli_backward(Addli_Context *ctx) {
 
                 for (uint64_t batch = 0; batch < num_batches; batch++) {
                     if (t_parent1.requires_grad) {
-                        addli__compute_matmul_t_on_slice(t_curr.sizes[t_curr.ndims - 2],
-                                                         t_curr.sizes[t_curr.ndims - 1],
-                                                         t_parent2.sizes[t_parent2.ndims - 2],
-                                                         t_parent2.sizes[t_parent2.ndims - 1],
-                                                         &t_curr_grad[batch * result_mat_size],
-                                                         &parent2_values[p2_linear_coord],
-                                                         scratch_buff);
+                        addli__compute_matmul_t(t_curr.sizes[t_curr.ndims - 2],
+                                                t_curr.sizes[t_curr.ndims - 1],
+                                                t_parent2.sizes[t_parent2.ndims - 2],
+                                                t_parent2.sizes[t_parent2.ndims - 1],
+                                                &t_curr_grad[batch * result_mat_size],
+                                                &parent2_values[p2_linear_coord],
+                                                scratch_buff);
 
                         for (uint32_t temp = 0; temp < p1_mat_size; temp++) {
                             parent1_grads[p1_linear_coord + temp] += scratch_buff[temp];
@@ -1725,13 +1772,13 @@ void addli_backward(Addli_Context *ctx) {
                     }
 
                     if (t_parent2.requires_grad) {
-                        addli__compute_t_matmul_on_slice(t_parent1.sizes[t_parent1.ndims - 2],
-                                                         t_parent1.sizes[t_parent1.ndims - 1],
-                                                         t_curr.sizes[t_curr.ndims - 2],
-                                                         t_curr.sizes[t_curr.ndims - 1],
-                                                         &parent1_values[p1_linear_coord],
-                                                         &t_curr_grad[batch * result_mat_size],
-                                                         scratch_buff);
+                        addli__compute_t_matmul(t_parent1.sizes[t_parent1.ndims - 2],
+                                                t_parent1.sizes[t_parent1.ndims - 1],
+                                                t_curr.sizes[t_curr.ndims - 2],
+                                                t_curr.sizes[t_curr.ndims - 1],
+                                                &parent1_values[p1_linear_coord],
+                                                &t_curr_grad[batch * result_mat_size],
+                                                scratch_buff);
 
                         for (uint32_t temp = 0; temp < p2_mat_size; temp++) {
                             parent2_grads[p2_linear_coord + temp] += scratch_buff[temp];
