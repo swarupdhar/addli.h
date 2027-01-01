@@ -595,58 +595,132 @@ static inline void addli__backward_pow_on_slice(uint32_t n,
 
 #ifdef Addli_EnableAVX256
 
+static const int32_t ADDLI__LANE_MASK_TABLE[16] = {
+    -1, -1, -1, -1, -1, -1, -1, -1,  0,  0,  0,  0,  0,  0,  0,  0
+};
+
+#   if defined(Addli_UseDoublePrecision)
+#       error "TODO: AVX256 kernels Unimplemented for double precision"
+#   endif
+
+#define Addli__DefineMatmulKernel(name, kernel_num_rows)                       \
+static inline void name(const uint32_t row,                                    \
+                        const uint32_t K,                                      \
+                        const uint32_t N,                                      \
+                        const uint32_t col_end_16,                             \
+                        const uint32_t col_end_8,                              \
+                        const uint32_t remainder,                              \
+                        const __m256i mask,                                    \
+                        const Addli_Float *const restrict A,                   \
+                        const Addli_Float *const restrict B,                   \
+                        Addli_Float *const restrict C) {                       \
+    uint32_t col = 0;                                                          \
+    for ( ; col < col_end_16; col += 16) {                                     \
+        __m256 c0[kernel_num_rows]; __m256 c1[kernel_num_rows];                \
+        for (uint32_t i = 0; i < kernel_num_rows; i++) {                       \
+            c0[i] = _mm256_setzero_ps();                                       \
+            c1[i] = _mm256_setzero_ps();                                       \
+        }                                                                      \
+        for (uint32_t k = 0; k < K; k++) {                                     \
+            __m256 b0 = _mm256_loadu_ps(&B[k * N + (col + 0)]);                \
+            __m256 b1 = _mm256_loadu_ps(&B[k * N + (col + 8)]);                \
+            for (uint32_t r = 0; r < kernel_num_rows; r++) {                   \
+                __m256 a = _mm256_broadcast_ss(&A[(row + r) * K + k]);         \
+                c0[r] = _mm256_fmadd_ps(a, b0, c0[r]);                         \
+                c1[r] = _mm256_fmadd_ps(a, b1, c1[r]);                         \
+            }                                                                  \
+        }                                                                      \
+        for (uint32_t r = 0; r < kernel_num_rows; r++) {                       \
+            _mm256_storeu_ps(&C[(row + r) * N + (col + 0)], c0[r]);            \
+            _mm256_storeu_ps(&C[(row + r) * N + (col + 8)], c1[r]);            \
+        }                                                                      \
+    }                                                                          \
+    for ( ; col < col_end_8; col += 8) {                                       \
+        __m256 c0[kernel_num_rows];                                            \
+        for (uint32_t i = 0; i < kernel_num_rows; i++) {                       \
+            c0[i] = _mm256_setzero_ps();                                       \
+        }                                                                      \
+        for (uint32_t k = 0; k < K; k++) {                                     \
+            __m256 b0 = _mm256_loadu_ps(&B[k * N + (col + 0)]);                \
+            for (uint32_t r = 0; r < kernel_num_rows; r++) {                   \
+                __m256 a = _mm256_broadcast_ss(&A[(row + r) * K + k]);         \
+                c0[r] = _mm256_fmadd_ps(a, b0, c0[r]);                         \
+            }                                                                  \
+        }                                                                      \
+        for (uint32_t r = 0; r < kernel_num_rows; r++) {                       \
+            _mm256_storeu_ps(&C[(row + r) * N + (col + 0)], c0[r]);            \
+        }                                                                      \
+    }                                                                          \
+    if (remainder) {                                                           \
+        __m256 c0[kernel_num_rows];                                            \
+        for (uint32_t i = 0; i < kernel_num_rows; i++) {                       \
+            c0[i] = _mm256_setzero_ps();                                       \
+        }                                                                      \
+        for (uint32_t k = 0; k < K; k++) {                                     \
+            __m256 b0 = _mm256_maskload_ps(&B[k * N + col_end_8], mask);       \
+            for (uint32_t r = 0; r < kernel_num_rows; r++) {                   \
+                __m256 a = _mm256_broadcast_ss(&A[(row + r) * K + k]);         \
+                c0[r] = _mm256_fmadd_ps(a, b0, c0[r]);                         \
+            }                                                                  \
+        }                                                                      \
+        for (uint32_t r = 0; r < kernel_num_rows; r++) {                       \
+            _mm256_maskstore_ps(&C[(row + r) * N + col_end_8], mask, c0[r]);   \
+        }                                                                      \
+    }                                                                          \
+}
+
+Addli__DefineMatmulKernel(addli__matmul_block_x4, 4);
+Addli__DefineMatmulKernel(addli__matmul_block_x2, 2);
+Addli__DefineMatmulKernel(addli__matmul_block_x1, 1);
+
 static inline void addli__compute_matmul(const uint16_t M,
                                          const uint16_t K,
                                          const uint16_t N,
                                          const Addli_Float *const restrict A_vals,
                                          const Addli_Float *const restrict B_vals,
                                          Addli_Float *const restrict result) {
-#define A(i, j) A_vals[(i) * K + (j)]
-#define B(i, j) B_vals[(i) * N + (j)]
-#define C(i, j) result[(i) * N + (j)]
-    for (uint32_t i = 0; i < M * N; i++) result[i] = 0.0;
+    const uint32_t col_end_16 = (uint32_t) N & ~((uint32_t) (16 - 1));
+    const uint32_t col_end_8 = (uint32_t) N & ~((uint32_t) (8 - 1));
+    const uint32_t remainder = (uint32_t) N & ((uint32_t) (8 - 1));
+    const __m256i mask = _mm256_loadu_si256((const __m256i*) &ADDLI__LANE_MASK_TABLE[8 - remainder]);
 
-    __m256 a0;
-    __m256 b0; __m256 b1;
-    __m256 c0; __m256 c1;
-
-    uint32_t col = 0;
-    for (uint32_t row = 0; row < M; row++) {
-
-        for ( ; col + 16 <= N; col += 16) {
-
-            c0 = _mm256_loadu_ps(&result[row * N + (col + 0)]);
-            c1 = _mm256_loadu_ps(&result[row * N + (col + 8)]);
-
-            for (uint32_t k = 0; k < K; k++) {
-                a0 = _mm256_broadcast_ss(&A_vals[row * K + k]);
-                b0 = _mm256_loadu_ps(&B_vals[k * N + col]);
-                b1 = _mm256_loadu_ps(&B_vals[k * N + (col + 8)]);
-
-                c0 = _mm256_fmadd_ps(a0, b0, c0);
-                c1 = _mm256_fmadd_ps(a0, b1, c1);
-            }
-
-            _mm256_storeu_ps(&result[row * N + (col + 0)], c0);
-            _mm256_storeu_ps(&result[row * N + (col + 8)], c1);
-
-        }
-
+    uint32_t row = 0;
+    for ( ; row + 4 <= M; row += 4) {
+        addli__matmul_block_x4(row,
+                               K,
+                               N,
+                               col_end_16,
+                               col_end_8,
+                               remainder,
+                               mask,
+                               A_vals,
+                               B_vals,
+                               result);
     }
-
-    if (col < N) {
-        for (uint32_t row = 0; row < M; row++) {
-            for (uint32_t k = 0; k < K; k++) {
-                for ( ; col < N; col++) {
-                    C(row, col) += A(row, k) * B(k, col);
-                }
-            }
-        }
+    for ( ; row + 2 <= M; row += 2) {
+        addli__matmul_block_x2(row,
+                               K,
+                               N,
+                               col_end_16,
+                               col_end_8,
+                               remainder,
+                               mask,
+                               A_vals,
+                               B_vals,
+                               result);
     }
-
-#undef A
-#undef B
-#undef C
+    for ( ; row < M; row ++) {
+        addli__matmul_block_x1(row,
+                               K,
+                               N,
+                               col_end_16,
+                               col_end_8,
+                               remainder,
+                               mask,
+                               A_vals,
+                               B_vals,
+                               result);
+    }
 }
 
 #else
